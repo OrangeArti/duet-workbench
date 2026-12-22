@@ -2407,3 +2407,18 @@ test("task runs as before on a Codex without chat sections", () => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /Handled the requested task/);
 });
+
+test("task --resume-last finds the thread in Codex when the plugin's own list has no run", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(repo);
+  const task = (...args) => run("node", [SCRIPT, "task", ...args], { cwd: repo, env: { ...buildEnv(binDir), DUET_STATE_ROOT: makeTempDir() } });
+  assert.equal(task("first").status, 0);
+
+  const result = task("--resume-last", "follow up");
+  assert.equal(result.status, 0, result.stderr);
+  const state = JSON.parse(fs.readFileSync(path.join(binDir, "fake-codex-state.json"), "utf8"));
+  assert.equal(state.threads.length, 1);
+  assert.equal(state.lastThreadParams.threadId, state.threads[0].id);
+});

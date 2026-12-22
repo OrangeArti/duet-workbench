@@ -1332,7 +1332,8 @@ export async function findLatestTaskThread(cwd) {
       cwd,
       limit: 20,
       sortKey: "updated_at",
-      sourceKinds: ["appServer"],
+      // Codex lists threads started through its app server as "vscode".
+      sourceKinds: ["vscode", "appServer"],
       searchTerm: TASK_THREAD_PREFIX
     });
 
