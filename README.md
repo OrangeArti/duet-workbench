@@ -91,6 +91,7 @@ then start a new session or run `/reload-plugins`. Installed from a local folder
   - *Prompt* — Shape prompt (off by default) rewrites the task into a structured prompt for the chosen type and gives the run a short name.
   - *Runs* — Run in background (on by default). Off, the result opens in the panel by itself when the run ends.
   - *Interface* — System notification (on by default) when a run sent from this session ends; Shrink panel while Codex works (off by default, desktop app) turns the panel into a small live view after Send.
+- **Hints.** In the desktop app, rest the pointer on a button, a menu or the caption over the task field for half a second: a short note says what it does, some with a link.
 - **Right-click.** In the desktop app, select text or point at code in the chat, right-click and pick `Add to Codex task`: it joins the task field, and nothing is sent until you press Send.
 - **In the Codex app.** Chats started by Duet Workbench go into a section of their own, `Duet Workbench`, instead of among your recents. You can rename the section, and a chat you move elsewhere stays there. A Codex version without chat sections works as before.
 - **Access.** Auto by default: a task that asks for a change ("fix…", "add…", «почини…») runs with Write, anything else Read-only; when the words are unclear it stays Read-only. Pick Read-only or Write yourself to fix it either way. With Write, Codex edits in its own git worktree (`duet/<job-id>`); Apply brings the changes into your working tree staged, Discard drops them.

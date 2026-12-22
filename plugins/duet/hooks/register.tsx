@@ -1,7 +1,7 @@
 // Duet Workbench panel, status line, completion toast, drift check.
 // Everything here is a call to scripts/duet-runtime.mjs: argv only, prompts on stdin.
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface as Engine, Register } from 'claude-code'
+import type { EngineInterface as Engine, Register, RenderElement } from 'claude-code'
 
 import type { Data, Form, Job, Limit, Out } from '../types'
 import { LOGO_PNG, LOGO_SVG } from './logo'
@@ -16,6 +16,7 @@ const TYPES = [
   { value: 'audit', label: 'Parallel audit' },
 ]
 const ACTIVE = ['queued', 'running']
+const ACCESS = [{ value: 'auto', label: 'Auto' }, { value: 'read', label: 'Read-only' }, { value: 'write', label: 'Write (own worktree)' }]
 
 const FORM: Form = {
   type: 'auto',
@@ -45,6 +46,42 @@ const SETTINGS: { group: string; items: { key: Setting; label: string; hint: str
     ],
   },
 ]
+// What a control does, shown while the pointer rests on it. Looked up by the last part of the control's id.
+const HINTS: Record<string, { text: string; link?: { label: string; href: string } }> = {
+  refresh: { text: 'Reads sign-in, models, limits, runs and the rules state again.' },
+  settings: { text: 'Prompt, run and interface options. Kept for every project and session.' },
+  'offer-yes': { text: 'Shows what would be written first. Nothing changes until you confirm.' },
+  'offer-later': { text: 'Hides this offer for the current session.' },
+  'offer-never': { text: 'Never offers it again in this project. The Project box below still can.' },
+  auto: { text: 'Reads the type off your words: “why does it fail” is Diagnose, “review…” is Review.' },
+  implement: { text: 'Codex makes a change. With Auto access it may write, in its own worktree.' },
+  diagnose: { text: 'Finds the root cause, with evidence. No fix yet.' },
+  review: { text: 'Lists problems in your local changes. Fixes nothing.' },
+  research: { text: 'Answers a question from the repository, with a recommendation.' },
+  audit: { text: 'Splits the repository into areas and checks them in parallel. Reports only.' },
+  task: { text: 'Plain words are enough. Enter sends it, as Send does.' },
+  model: { text: 'Which Codex model does the work. Codex default is the one set in Codex.', link: { label: 'Compare the models', href: 'https://learn.chatgpt.com/docs/models' } },
+  effort: { text: 'How long the model thinks. Higher is slower and spends more of your limits.' },
+  access: { text: 'Auto writes only when the task asks for a change. Write works in a separate worktree: you Apply or Discard the result.' },
+  resume: { text: 'Ticked, the task goes into the last Codex conversation. Unticked, Codex starts fresh.' },
+  prompt: { text: 'This text goes to Codex, with your edits. Close drops them and returns to the task.' },
+  delegate: { text: 'Starts Codex with this task. Progress shows under Codex runs.' },
+  'from-prompt': { text: 'Moves the text from Claude’s prompt box into the task field: dictate or type there, then press this. Nothing is sent.' },
+  'runs-fold': { text: 'Folds or opens the list of Codex runs in this project.' },
+  result: { text: 'Opens the answer Codex gave.' },
+  cancel: { text: 'Stops this run.' },
+  apply: { text: 'Brings the changes into your working tree, staged. Nothing is committed.' },
+  discard: { text: 'Drops the changes this run made. Your files stay as they are.' },
+  continue: { text: 'The next task you send goes on in this run’s conversation.' },
+  history: { text: 'Shows the whole conversation of this thread.' },
+  open: { text: 'Shows the command that opens this conversation in the Codex terminal.' },
+  ask: { text: 'Puts a reference to this run into Claude’s prompt box, so you can ask about it. Nothing is sent.' },
+  forget: { text: 'Removes the run from this list. Asks first; the conversation stays in Codex.' },
+  init: { text: 'Copies CLAUDE.md and its security rules for Codex. Shows a preview first; Remove undoes it.', link: { label: 'What is copied', href: 'https://github.com/OrangeArti/duet-workbench/blob/main/docs/sync-mapping.md' } },
+  doctor: { text: 'Checks Codex, sign-in and the copied rules. Changes nothing.' },
+  sync: { text: 'Brings Codex’s copy of the rules up to date with Claude’s.' },
+  remove: { text: 'Undoes the setup and restores the files it changed. Shows a preview first.' },
+}
 const DATA: Data = { codex: '…', auth: '…', mirror: '…', offer: false, models: [], limits: [], jobs: [] }
 const OUT: Out = { title: '', text: '', confirm: null }
 
@@ -58,11 +95,17 @@ const follow = new Set<string>()
 // Runs sent from this panel: only their session raises the system notification, not every open window.
 const sent = new Set<string>()
 let shown = ''
+// How wide the desktop app draws a button, in cells: its letters and 2.8 of padding. Fitted to 15 labels measured
+// on a screenshot of 19.39161, each within half a cell.
+// shortcut: another app font moves a hint by a cell or two; read positions when the API reports them.
+const buttonWidth = (label: string) => [...label].reduce((sum, c) => sum + (/[ijlI.,:'() ]/.test(c) ? 0.4 : /[frt]/.test(c) ? 0.55 : /[mw]/.test(c) ? 1.4 : /[a-z0-9]/.test(c) ? 0.87 : /[A-Z]/.test(c) ? 1.05 : 1.4), 2.8)
 // After a redraw the desktop app finds the control used last by its key, focuses it and so scrolls back to it,
 // and every scroll step is a redraw: the panel shook when scrolled away from a clicked button (traced 2026-12-22).
 // Two rows away from it the control gets a new key, and the app lets it go. One row is left alone, so a brush of
 // the trackpad does not take the caret from a field.
 let isOnDesktop = false
+// Half cells in a hint's place need Claude Code 2.1.331: an older one refuses the whole panel over them.
+let hasHalfCells = false
 let held = { key: '', rows: 0 }
 const releases = new Map<string, number>()
 const withLiveKey = <P extends { key?: string }>(props: P): P => (releases.has(props.key ?? '') ? { ...props, key: `${props.key}~${releases.get(props.key ?? '')}` } : props)
@@ -394,6 +437,8 @@ export const register: Register = on => {
     $.clock.every(5000, () => void refreshJobs($).catch(() => undefined))
     $.clock.after(0, () => void refreshMirror($, true).catch(() => undefined))
     await loadSettings($).catch(() => undefined)
+    const engine = await $.session.version().catch(() => null)
+    hasHalfCells = (engine?.version ?? '').localeCompare('2.1.331', undefined, { numeric: true }) >= 0
 
     return next(e)
   })
@@ -579,6 +624,73 @@ export const register: Register = on => {
       d.mirror === 'in-sync' ? 'rules in sync' : d.mirror === 'not-initialised' ? 'not set up' : `rules: ${d.mirror}`
     const check = (isOn: boolean) => (isOn ? '☑' : '☐')
 
+    // Hints on hover, desktop only: a keyed Box holds the control and its card, and the app shows the card while
+    // the pointer is on that Box; the card's own module waits before it draws. Hover groups (`scope`) would place
+    // it more freely, but desktop 19.39161 draws nothing for them (checked live 2026-12-22).
+    const columns = e.props.bodyColumns - 6
+    const cardWidth = Math.min(36, Math.floor(columns / 2))
+    const tip = (id: string, control: RenderElement, place: { top?: number; bottom?: number; left?: number; right?: number }) => {
+      if (e.surface !== 'desktop' || !('Client' in ui)) {
+        return control
+      }
+      const { text, link } = HINTS[id.split(':').pop() ?? ''] ?? { text: previewHint }
+      const at = place.bottom === undefined || hasHalfCells ? place : { ...place, bottom: Math.ceil(place.bottom) }
+
+      return (
+        <Box key={`tip:${id}`} flexDirection="column">
+          {control}
+          <Box position="absolute" {...at} width={cardWidth} display="none" hover={{ display: 'flex' }}>
+            <ui.Client key={`hint:${id}`} module="./hint.tsx" props={link ? { text, link } : { text }} width={cardWidth} />
+          </Box>
+        </Box>
+      )
+    }
+    const previewHint = f.shape
+      ? 'Shows the prompt Codex will get, rewritten by Shape prompt (Settings). You can edit it before Send.'
+      : 'Shows the text Codex will get: now your task as written. To have it structured, turn on Shape prompt in Settings.'
+    // Controls side by side at their own size, each with its hint. The app cannot keep a card inside the panel, and a
+    // card hangs from its control, so on the desktop the row breaks are set here: then it is known how far right a
+    // control stands, and its card moves left by just what would cross the edge. `inset`: cells lost to an indent.
+    const flow = (items: { key: string; width: number; control: RenderElement }[], { gap = 'sm', bottom = 1.5, inset = 0 }: { gap?: 'sm' | 'md'; bottom?: number; inset?: number } = {}) => {
+      if (e.surface !== 'desktop') {
+        return <Box gap={gap} flexWrap="wrap">{items.map(item => item.control)}</Box>
+      }
+      const limit = columns - inset
+      const rows: RenderElement[][] = [[]]
+      let x = 0
+      for (const { key, width, control } of items) {
+        if (x > 0 && x + width > limit) {
+          rows.push([])
+          x = 0
+        }
+        rows.at(-1)?.push(tip(key, control, { bottom, left: Math.min(0, Math.floor(limit - cardWidth - x)) }))
+        x += width + (gap === 'sm' ? 1.4 : 1.9)
+      }
+
+      return <Box flexDirection="column" gap="sm">{rows.map(row => <Box gap={gap}>{row}</Box>)}</Box>
+    }
+    const buttons = (items: { key: string; label: string; variant?: 'primary' | 'secondary'; dimColor?: boolean; isShown?: boolean; onPress: () => unknown }[], inset = 0) => flow(
+      items.filter(item => item.isShown !== false).map(({ key, label, variant = 'secondary', dimColor = false, onPress }) => ({
+        key,
+        width: buttonWidth(label),
+        control: label === '✕'
+          ? <Button key={key} onPress={async () => { await onPress() }}><Text color="error">✕</Text></Button>
+          : <Button key={key} label={label} variant={variant} dimColor={dimColor} onPress={async () => { await onPress() }} />,
+      })),
+      { inset },
+    )
+    // A select is as wide as the longer of its caption and its value, which has an arrow after it.
+    const field = (key: string, caption: string, value: string, control: RenderElement) => ({
+      key,
+      width: Math.max(buttonWidth(caption) - 2.8, buttonWidth(value) + 1.9),
+      control: (
+        <Box flexDirection="column" flexGrow={1}>
+          <Text size="caption" dimColor>{caption}</Text>
+          {control}
+        </Box>
+      ),
+    })
+
     const header = (
       <Box alignItems="center" gap="md" flexWrap="wrap">
         {logo(e, ui, 'logo', 28, 4)}
@@ -587,8 +699,10 @@ export const register: Register = on => {
         <Text size="caption" color={d.mirror === 'in-sync' ? 'success' : 'warning'}>● {mirrorLabel}</Text>
         <Box flexGrow={1} />
         <Text size="caption" dimColor>{d.codex.split(';')[0]}</Text>
-        <Button key="refresh" label="↻ Refresh" dimColor onPress={() => refreshAll($)} />
-        <Button key="settings" label={f.isSettings ? '← Back' : '⚙ Settings'} dimColor onPress={() => set({ isSettings: !f.isSettings })} />
+        {tip('refresh', <Button key="refresh" label="↻ Refresh" dimColor onPress={() => refreshAll($)} />, { top: 2, right: 0 })}
+        {f.isSettings
+          ? <Button key="settings" label="← Back" dimColor onPress={() => set({ isSettings: false })} />
+          : tip('settings', <Button key="settings" label="⚙ Settings" dimColor onPress={() => set({ isSettings: true })} />, { top: 2, right: 0 })}
       </Box>
     )
     if (f.isSettings) {
@@ -646,44 +760,37 @@ export const register: Register = on => {
         {d.offer && (
           <Box flexDirection="column" gap="sm">
             <Text>This project has security rules. Set them up for Codex?</Text>
-            <Box gap="sm" flexWrap="wrap">
-              <Button key="offer-yes" label="Set up" variant="primary" onPress={() => previewInit($)} />
-              <Button key="offer-later" label="Not now" onPress={() => rt($, ['init-offer', '--decline', 'session']).then(() => update($, data, now => ({ ...now, offer: false })))} />
-              <Button key="offer-never" label="Never here" onPress={() => rt($, ['init-offer', '--decline', 'never']).then(() => update($, data, now => ({ ...now, offer: false })))} />
-            </Box>
+            {buttons([
+              { key: 'offer-yes', label: 'Set up', variant: 'primary', onPress: () => previewInit($) },
+              { key: 'offer-later', label: 'Not now', onPress: () => rt($, ['init-offer', '--decline', 'session']).then(() => update($, data, now => ({ ...now, offer: false }))) },
+              { key: 'offer-never', label: 'Never here', onPress: () => rt($, ['init-offer', '--decline', 'never']).then(() => update($, data, now => ({ ...now, offer: false }))) },
+            ])}
           </Box>
         )}
 
         <Box flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" padding="sm">
           <Text size="caption" dimColor>Task type</Text>
-          <Box gap="sm" flexWrap="wrap">
-            {TYPES.map(t => (
-              <Button key={`type:${t.value}`} label={t.label} variant={f.type === t.value ? 'primary' : 'secondary'} onPress={() => set({ type: t.value, prompt: null })} />
-            ))}
-          </Box>
+          {buttons(TYPES.map(t => ({ key: `type:${t.value}`, label: t.label, variant: f.type === t.value ? 'primary' as const : 'secondary' as const, onPress: () => set({ type: t.value, prompt: null }) })))}
           {/* One field at a time: an open preview stands in for the task field. The surface draws each
               field's submitLabel as a chip that cannot be hidden, so it is a key glyph, not a second "Send". */}
-          {f.prompt === null && taskInput(3)}
+          {f.prompt === null && (
+            <Box flexDirection="column">
+              {/* The hint is on the caption, not the field: the pointer rests on the field while the person types. */}
+              <Box>{tip('task', <Text size="caption" dimColor>Task</Text>, { bottom: 1, left: 0 })}</Box>
+              {taskInput(3)}
+            </Box>
+          )}
 
-        <Box gap="md" flexWrap="wrap">
-          <Box flexDirection="column" flexGrow={1}>
-            <Text size="caption" dimColor>Model</Text>
-            <Select key="model" options={[{ value: '', label: 'Codex default' }, ...d.models.map(m => ({ value: m.id }))]} value={f.model} onSelect={model => set({ model, effort: '' })} />
-          </Box>
-          <Box flexDirection="column" flexGrow={1}>
-            <Text size="caption" dimColor>Effort</Text>
-            <Select key="effort" options={[{ value: '', label: 'Default' }, ...efforts.map(value => ({ value }))]} value={f.effort} onSelect={effort => set({ effort })} />
-          </Box>
-          <Box flexDirection="column" flexGrow={1}>
-            <Text size="caption" dimColor>Access</Text>
-            <Select key="access" options={[{ value: 'auto', label: 'Auto' }, { value: 'read', label: 'Read-only' }, { value: 'write', label: 'Write (own worktree)' }]} value={f.access} onSelect={access => set({ access: access as Form['access'], prompt: null })} />
-          </Box>
-        </Box>
+        {flow([
+          field('model', 'Model', f.model || 'Codex default', <Select key="model" options={[{ value: '', label: 'Codex default' }, ...d.models.map(m => ({ value: m.id }))]} value={f.model} onSelect={model => set({ model, effort: '' })} />),
+          field('effort', 'Effort', f.effort || 'Default', <Select key="effort" options={[{ value: '', label: 'Default' }, ...efforts.map(value => ({ value }))]} value={f.effort} onSelect={effort => set({ effort })} />),
+          field('access', 'Access', ACCESS.find(option => option.value === f.access)?.label ?? '', <Select key="access" options={ACCESS} value={f.access} onSelect={access => set({ access: access as Form['access'], prompt: null })} />),
+        ], { gap: 'md', bottom: 2.5 })}
 
         {/* f.resume outlives a reload, the module variable does not: never continue without the box showing. */}
         {(isResumeOffered || f.resume) && (
           <Box gap="sm" alignItems="center" flexWrap="wrap">
-            <Button key="resume" label={`${check(f.resume)} Same Codex thread`} onPress={() => set({ resume: !f.resume, prompt: null })} />
+            {tip('resume', <Button key="resume" label={`${check(f.resume)} Same Codex thread`} onPress={() => set({ resume: !f.resume, prompt: null })} />, { bottom: 1.5, left: 0 })}
             <Text size="caption" dimColor>
               {f.resume
                 ? 'Continues the last conversation: write only what is new. Untick to start fresh.'
@@ -694,30 +801,32 @@ export const register: Register = on => {
         {f.prompt !== null && (
           <Box flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" padding="sm">
             <Box gap="sm" alignItems="center">
-              <Text size="caption" dimColor>Prompt Codex will get · {previewWrite ? 'write' : 'read-only'} · edit if needed</Text>
+              {tip('prompt', <Text size="caption" dimColor>Prompt Codex will get · {previewWrite ? 'write' : 'read-only'} · edit if needed</Text>, { bottom: 1, left: 0 })}
               <Box flexGrow={1} />
               <Button key="preview-close" label="Close" dimColor onPress={() => set({ prompt: null })} />
             </Box>
             <Input key="prompt" rows={8} submitLabel="↵" value={promptDraft ?? f.prompt} onInput={text => { promptDraft = text }} onSubmit={text => { promptDraft = text; return delegate($, e.surface) }} />
           </Box>
         )}
-        <Box gap="sm" alignItems="center" flexWrap="wrap">
-          <Button key="delegate" label="Send ➜" variant="primary" onPress={() => delegate($, e.surface)} />
-          {f.prompt === null && <Button key="preview" label="Preview prompt" dimColor onPress={() => preview($)} />}
-          {f.prompt === null && <Button key="from-prompt" label="↓ From Claude's prompt" variant="secondary" onPress={() => fromPrompt($)} />}
-        </Box>
+        {buttons([
+          { key: 'delegate', label: 'Send ➜', variant: 'primary', onPress: () => delegate($, e.surface) },
+          { key: 'preview', label: 'Preview prompt', dimColor: true, isShown: f.prompt === null, onPress: () => preview($) },
+          { key: 'from-prompt', label: "↓ From Claude's prompt", isShown: f.prompt === null, onPress: () => fromPrompt($) },
+        ])}
         </Box>
 
         <Box flexDirection="column" borderStyle="round" borderColor="subtle" padding="sm">
           {/* Folds to its header: a long list of runs crowds the rest of the panel. */}
           <Box gap="sm" alignItems="center">
-            <Button key="runs-fold" label={`${f.runsFolded ? '▸' : '▾'} Codex runs · ${d.jobs.length}`} dimColor onPress={() => set({ runsFolded: !f.runsFolded })} />
+            {tip('runs-fold', <Button key="runs-fold" label={`${f.runsFolded ? '▸' : '▾'} Codex runs · ${d.jobs.length}`} dimColor onPress={() => set({ runsFolded: !f.runsFolded })} />, { bottom: 1.5, left: 0 })}
             {f.runsFolded && d.jobs.some(job => ACTIVE.includes(job.status)) && (
               <Text size="caption" color="suggestion">● {d.jobs.filter(job => ACTIVE.includes(job.status)).length} running</Text>
             )}
           </Box>
           {!f.runsFolded && d.jobs.length === 0 && <Text dimColor>No Codex jobs yet. A delegated task shows here as a tree.</Text>}
-          {!f.runsFolded && d.jobs.map((job, i) => (
+          {!f.runsFolded && d.jobs.map((job, i) => {
+            const isActive = ACTIVE.includes(job.status)
+            return (
             <Box flexDirection="column">
               <Box gap="sm">
                 <Text dimColor mono>{branch(i, d.jobs.length)}</Text>
@@ -732,48 +841,45 @@ export const register: Register = on => {
                   </Text>
                   {ACTIVE.includes(job.status) && <Progress label={job.last || 'Codex is working'} color="suggestion" />}
                   {!ACTIVE.includes(job.status) && job.last !== '' && <Text size="caption" dimColor wrap="truncate-end">{job.last}</Text>}
-                  <Box gap="sm" flexWrap="wrap">
-                    {/* A run that is still going has no result yet; its progress shows above. */}
-                    {!ACTIVE.includes(job.status) && <Button key={`${job.id}:result`} label="Result" onPress={() => act($, `Result ${job.id}`, ['result', job.id])} />}
-                    {ACTIVE.includes(job.status) && <Button key={`${job.id}:cancel`} label="Cancel" onPress={() => act($, `Cancel ${job.id}`, ['cancel', job.id])} />}
-                    {job.isPending && !ACTIVE.includes(job.status) && <Button key={`${job.id}:apply`} label="Apply" variant="primary" onPress={() => act($, `Apply ${job.id}`, ['apply', job.id])} />}
-                    {job.isPending && !ACTIVE.includes(job.status) && <Button key={`${job.id}:discard`} label="Discard" onPress={() => act($, `Discard ${job.id}`, ['discard', job.id])} />}
-                    {job === lastTask && !ACTIVE.includes(job.status) && <Button key={`${job.id}:continue`} label="Continue" onPress={() => { isResumeOffered = true; return set({ resume: true, prompt: null }) }} />}
-                    {job.threadId !== null && d.jobs.filter(other => other.threadId === job.threadId).length > 1 && <Button key={`${job.id}:history`} label="History" onPress={() => act($, `History ${job.id}`, ['history', job.id])} />}
-                    {job.threadId !== null && <Button key={`${job.id}:open`} label="Open in Codex" onPress={() => show($, 'Open in Codex', `codex resume ${job.threadId}`)} />}
-                    {/* Into Claude's prompt box, not sent: the person adds the question. */}
-                    {!ACTIVE.includes(job.status) && <Button key={`${job.id}:ask`} label="→ Claude" onPress={() => $.prompt.fill({ text: `About Codex run ${job.id} (“${job.title}”): `, mode: 'append' }).then(() => undefined)} />}
-                    {!ACTIVE.includes(job.status) && (
-                      <Button
-                        key={`${job.id}:forget`}
-                        onPress={async () => {
-                          await show(
-                            $,
-                            `Delete “${job.title}”?`,
-                            `Removes this run and its log from the list.${job.isPending ? ' Its changes were not applied and will be lost.' : ''} The conversation stays in Codex.`,
-                            ['forget', job.id],
-                          )
-                        }}
-                      >
-                        <Text color="error">✕</Text>
-                      </Button>
-                    )}
-                  </Box>
+                  {buttons([
+                    // A run that is still going has no result yet; its progress shows above.
+                    { key: `${job.id}:result`, label: 'Result', isShown: !isActive, onPress: () => act($, `Result ${job.id}`, ['result', job.id]) },
+                    { key: `${job.id}:cancel`, label: 'Cancel', isShown: isActive, onPress: () => act($, `Cancel ${job.id}`, ['cancel', job.id]) },
+                    { key: `${job.id}:apply`, label: 'Apply', variant: 'primary', isShown: job.isPending && !isActive, onPress: () => act($, `Apply ${job.id}`, ['apply', job.id]) },
+                    { key: `${job.id}:discard`, label: 'Discard', isShown: job.isPending && !isActive, onPress: () => act($, `Discard ${job.id}`, ['discard', job.id]) },
+                    { key: `${job.id}:continue`, label: 'Continue', isShown: job === lastTask && !isActive, onPress: () => { isResumeOffered = true; return set({ resume: true, prompt: null }) } },
+                    { key: `${job.id}:history`, label: 'History', isShown: job.threadId !== null && d.jobs.filter(other => other.threadId === job.threadId).length > 1, onPress: () => act($, `History ${job.id}`, ['history', job.id]) },
+                    { key: `${job.id}:open`, label: 'Open in Codex', isShown: job.threadId !== null, onPress: () => show($, 'Open in Codex', `codex resume ${job.threadId}`) },
+                    // Into Claude's prompt box, not sent: the person adds the question.
+                    { key: `${job.id}:ask`, label: '→ Claude', isShown: !isActive, onPress: () => $.prompt.fill({ text: `About Codex run ${job.id} (“${job.title}”): `, mode: 'append' }) },
+                    {
+                      key: `${job.id}:forget`,
+                      label: '✕',
+                      isShown: !isActive,
+                      onPress: () => show(
+                        $,
+                        `Delete “${job.title}”?`,
+                        `Removes this run and its log from the list.${job.isPending ? ' Its changes were not applied and will be lost.' : ''} The conversation stays in Codex.`,
+                        ['forget', job.id],
+                      ),
+                    },
+                  ], 5)}
                 </Box>
               </Box>
             </Box>
-          ))}
+            )
+          })}
         </Box>
 
         <Box flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" padding="sm">
           <Text size="caption" dimColor>Project</Text>
           {!isSetUp && <Text>Not set up for Codex. Setup mirrors CLAUDE.md and its security settings into AGENTS.md and .codex/. Nothing in .claude/ changes.</Text>}
-          <Box gap="sm" flexWrap="wrap">
-            {!isSetUp && <Button key="init" label="Set up this project" variant="primary" onPress={() => previewInit($)} />}
-            <Button key="doctor" label="Check" onPress={() => act($, 'Check', ['doctor'])} />
-            {isSetUp && d.mirror !== 'in-sync' && <Button key="sync" label="Fix differences" variant="primary" onPress={() => act($, 'Fix differences', ['sync-apply'])} />}
-            {isSetUp && <Button key="remove" label="Remove from project" onPress={async () => show($, 'Remove from project: preview', await rt($, ['remove', '--dry-run']), ['remove'])} />}
-          </Box>
+          {buttons([
+            { key: 'init', label: 'Set up this project', variant: 'primary', isShown: !isSetUp, onPress: () => previewInit($) },
+            { key: 'doctor', label: 'Check', onPress: () => act($, 'Check', ['doctor']) },
+            { key: 'sync', label: 'Fix differences', variant: 'primary', isShown: isSetUp && d.mirror !== 'in-sync', onPress: () => act($, 'Fix differences', ['sync-apply']) },
+            { key: 'remove', label: 'Remove from project', isShown: isSetUp, onPress: async () => show($, 'Remove from project: preview', await rt($, ['remove', '--dry-run']), ['remove']) },
+          ])}
         </Box>
       </Box>
     )

@@ -417,6 +417,29 @@ test('settings live on their own screen, and are kept for later sessions', async
   await ui.unmount()
 })
 
+test('every control explains itself on hover in the desktop app, and the terminal draws no hints', async ($, on) => {
+  fakeRuntime(on, { status: { running: [], latestFinished: { ...JOB, status: 'completed', threadId: 'thr-1', worktree: { state: 'pending' } }, recent: [] } })
+  const hintOf = async (ui: { find: (query: { key: string }) => Promise<{ props: unknown } | undefined> }, id: string) => JSON.stringify((await ui.find({ key: `hint:${id}` }))?.props ?? '')
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.press({ key: 'refresh' })
+  for (const [id, words] of [['type:diagnose', /root cause/], ['task', /Enter sends/], ['model', /Compare the models/], ['access', /worktree/], ['from-prompt', /Nothing is sent/], ['task-1:apply', /staged/], ['task-1:forget', /Asks first/], ['doctor', /Changes nothing/], ['refresh', /again/], ['preview', /turn on Shape prompt/]] as const) {
+    expect(await hintOf(ui, id), id).toMatch(words)
+  }
+  // Only Preview's text depends on a setting; any other hint with it means one is missing from the list.
+  const all = await ui.findAll({ type: 'Client' })
+  expect(all.filter(card => /turn on Shape prompt/.test(JSON.stringify(card.props))).map(card => card.key)).toEqual(['hint:preview'])
+
+  await ui.press({ key: 'settings' })
+  await ui.press({ key: 'shape' })
+  await ui.press({ key: 'settings' })
+  expect(await hintOf(ui, 'preview')).toMatch(/rewritten by Shape prompt/)
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await term.find({ key: 'hint:delegate' })).toBeUndefined()
+  await term.unmount()
+})
 test('in the desktop app the control used last is let go two rows away from it, so scrolling is not pulled back', async ($, on) => {
   fakeRuntime(on)
   on('ui.focus', { plugin: '*' }, () => ({}))
@@ -434,6 +457,75 @@ test('in the desktop app the control used last is let go two rows away from it, 
     await scroll(1)
     await ui.press({ key: 'refresh' })
     expect(await ui.find({ key: after }), surface).toBeDefined()
+    await ui.unmount()
+  }
+})
+
+test('a hint waits half a second, and works again on the next hover', async ($, on) => {
+  fakeRuntime(on)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const card = { in: 'hint:doctor' }
+  const isDrawn = async () => (await ui.findAll({ type: 'Text', text: /Changes nothing/, ...card })).length > 0
+  for (let hover = 1; hover <= 4; hover++) {
+    await ui.resize({ columns: 24, rows: 1, ...card })
+    await ui.advance(400)
+    expect(await isDrawn(), `hover ${hover}, early`).toBe(false)
+    await ui.advance(200)
+    expect(await isDrawn(), `hover ${hover}`).toBe(true)
+    await ui.resize({ columns: 0, rows: 0, ...card })
+    expect(await isDrawn(), `hover ${hover}, left`).toBe(false)
+  }
+  await ui.unmount()
+})
+
+test('buttons keep their own size, and hints stay inside the panel at any width', async ($, on) => {
+  fakeRuntime(on, { status: { running: [], latestFinished: { ...JOB, status: 'completed', threadId: 'thr-1' }, recent: [{ ...JOB, id: 'task-2', status: 'completed', threadId: 'thr-1' }] } })
+  // Widths the desktop app drew, in cells, measured on a screenshot (one cell is 17.6 of its pixels).
+  const MEASURED: Record<string, number> = {
+    auto: 6.3, implement: 10.5, diagnose: 9.6, review: 8, research: 9.5, audit: 12.1, model: 14.8, effort: 9.8, access: 8, delegate: 8.4,
+    preview: 14.3, 'from-prompt': 20.7, result: 7.3, continue: 9.3, history: 8, open: 13.5, ask: 9.7, forget: 4,
+  }
+  type Drawn = { props: { key?: string; gap?: unknown; width?: unknown; left?: unknown; position?: unknown }; children?: Drawn[] }
+  for (let bodyColumns = 40; bodyColumns <= 120; bodyColumns += 1) {
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop', props: { ...PANE.props, bodyColumns } })
+    await ui.press({ key: 'refresh' })
+    const boxes = await ui.findAll({ type: 'Box' }) as unknown as Drawn[]
+    const rows = boxes.filter(box => (box.children ?? []).length > 0 && box.children?.every(child => (child.props?.key?.split(':').pop() ?? '') in MEASURED && child.props.key?.startsWith('tip:')))
+    expect(rows.flatMap(row => row.children ?? []).length).toBeGreaterThan(Object.keys(MEASURED).length)
+    for (const row of rows) {
+      let x = 0
+      for (const control of row.children ?? []) {
+        const [, ...id] = control.props.key?.split(':') ?? []
+        const name = `${id.join(':')} at ${bodyColumns}`
+        // Measured: a section leaves 3.6 cells to the panel's edges, a run's tree marks take 4.3 more.
+        const inner = bodyColumns - 3.6 - (id[0]?.startsWith('task-') ? 4.3 : 0)
+        const card = control.children?.find(child => child.props?.position === 'absolute')
+        const left = x + Number(card?.props.left)
+        expect(control.props.width, name).toBeUndefined()
+        expect(left, name).toBeGreaterThanOrEqual(-1)
+        expect(left + Number(card?.props.width), name).toBeLessThanOrEqual(inner)
+        x += MEASURED[id.at(-1) ?? ''] ?? 0
+        expect(x, name).toBeLessThanOrEqual(inner)
+        x += row.props.gap === 'md' ? 1.85 : 1.36
+      }
+    }
+    await ui.unmount()
+  }
+})
+
+test('a hint is placed by half cells only where Claude Code takes them', async ($, on) => {
+  fakeRuntime(on)
+  mock.clock(on)
+  let version = ''
+  on('session.version', () => ({ value: { version } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('command.register', () => ({ value: { command: 'duet' } }))
+  for (const [engine, bottom] of [['2.1.330', 2], ['2.1.331', 1.5], ['2.2.0', 1.5]] as const) {
+    version = engine
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+    const tip = await ui.find({ key: 'tip:doctor' }) as unknown as { children: { props: { bottom?: number } }[] }
+    expect(tip.children.at(-1)?.props.bottom, engine).toBe(bottom)
     await ui.unmount()
   }
 })
