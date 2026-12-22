@@ -1012,7 +1012,7 @@ function handleInitOffer(argv) {
   const rules =
     isInitialised(root) || saved.never || notNow
       ? []
-      : buildPlan(root).rules.filter((rule) => rule.outcome === "enforced" && /^(permissions|hooks)\./.test(rule.rule)).map((rule) => rule.rule);
+      : buildPlan(root).rules.filter((rule) => rule.outcome === "enforced" && /^(permissions|hooks|sandbox\.(filesystem|credentials))\./.test(rule.rule)).map((rule) => rule.rule);
   const payload = { offer: rules.length > 0, rules };
   outputCommandResult(
     payload,

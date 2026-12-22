@@ -2,6 +2,7 @@
 // See docs/sync-mapping.md. The mirror only ever adds restrictions.
 import crypto from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -94,6 +95,21 @@ function normalisePath(arg) {
   return { scope: "workspace", key: relative.includes("/") ? relative : `**/${relative}` };
 }
 
+// Claude sandbox path → Codex filesystem key. Not the permission-rule syntax: here `/x` is absolute
+// and a bare name is one path under the project root. `coversProject`: the project is it or lies inside it.
+const isInside = (from, to) => !/^\.\.(?:\/|$)/.test(path.relative(from, to));
+const expandHome = (text) => (text === "~" || text.startsWith("~/") ? path.join(os.homedir(), text.slice(1)) : text);
+
+function sandboxPath(entry, root) {
+  const text = entry.replace(/^\/\//, "/").replace(/(?<=[^/])\/(?:\*\*)?$/, "");
+  const full = path.resolve(root, expandHome(text));
+  if (isInside(root, full)) {
+    const key = path.relative(root, full) || ".";
+    return { scope: "workspace", key, full, coversProject: key === "." };
+  }
+  return { scope: "outside", key: text.startsWith("~") ? text : full, full, coversProject: isInside(full, root) };
+}
+
 function matchedTools(matcher) {
   if (!matcher || matcher === "*") {
     return GUARDED_TOOLS;
@@ -133,9 +149,9 @@ function buildRestrictions(settings, config, root) {
   const needsHuman = [];
   const scripts = [];
   let network = null;
+  let reopenProject = false;
 
-  const setPath = (arg, level) => {
-    const { scope, key } = normalisePath(arg);
+  const setPath = ({ scope, key }, level) => {
     const map = scope === "workspace" ? workspace : outside;
     if (map.get(key) !== "deny") {
       map.set(key, level);
@@ -154,10 +170,10 @@ function buildRestrictions(settings, config, root) {
         needsHuman.push(`\`${rule}\` — Claude Code asks a human before doing this`);
       }
       if (tool === "Read" && arg) {
-        setPath(arg, "deny");
+        setPath(normalisePath(arg), "deny");
         rules.push({ rule: label, outcome: "enforced", how: "filesystem deny in the Codex permission profile" });
       } else if (FILE_TOOLS.has(tool) && arg) {
-        setPath(arg, "read");
+        setPath(normalisePath(arg), "read");
         rules.push({ rule: label, outcome: "enforced", how: "path is read-only in the Codex permission profile" });
       } else if (tool === "Bash") {
         deny.push({ pattern: arg ?? "*", rule, kind });
@@ -193,6 +209,46 @@ function buildRestrictions(settings, config, root) {
     }
   }
 
+  // Filesystem lists of the Claude sandbox. A delegated run cannot ask, so `ask` blocks.
+  const filesystem = sandbox.filesystem ?? {};
+  const reopening = (filesystem.allowRead ?? []).map((entry) => sandboxPath(entry, root)).filter((target) => target.coversProject);
+  const mirrorPath = (name, entry, level) => {
+    const target = sandboxPath(entry, root);
+    setPath(target, level);
+    if (target.coversProject && target.scope === "outside") {
+      // Codex lets the narrower workspace entry win, so a block around the project is repeated on it,
+      // unless Claude itself re-opens the project (`denyRead: ["~/"], allowRead: ["."]`).
+      if (level === "deny" && reopening.some(({ full }) => full !== target.full && isInside(target.full, full))) {
+        reopenProject = true;
+      } else {
+        setPath({ scope: "workspace", key: "." }, level);
+      }
+    }
+    rules.push({ rule: `sandbox.${name}: ${entry}`, outcome: "enforced", how: level === "deny" ? "filesystem deny in the Codex permission profile" : "path is read-only in the Codex permission profile" });
+  };
+  for (const entry of filesystem.denyRead ?? []) {
+    mirrorPath("filesystem.denyRead", entry, "deny");
+  }
+  for (const entry of filesystem.denyWrite ?? []) {
+    mirrorPath("filesystem.denyWrite", entry, "read");
+  }
+  for (const item of filesystem.ask ?? []) {
+    const { path: entry, access } = typeof item === "string" ? { path: item } : item;
+    mirrorPath("filesystem.ask", entry, access === "write" ? "read" : "deny");
+    needsHuman.push(`${access === "write" ? "Writing to" : "Using"} \`${entry}\` — Claude Code asks a human before commands do this`);
+  }
+  for (const { path: entry } of sandbox.credentials?.files ?? []) {
+    mirrorPath("credentials.files", entry, "deny");
+  }
+  for (const { name } of sandbox.credentials?.envVars ?? []) {
+    rules.push({ rule: `sandbox.credentials.envVars: ${name}`, outcome: "not mirrored", how: "the mirror covers files only; Codex may see this variable if it is exported" });
+  }
+  for (const key of ["allowRead", "allowWrite"]) {
+    if (filesystem[key]?.length) {
+      rules.push({ rule: `sandbox.filesystem.${key}`, outcome: "not mirrored", how: "the mirror copies restrictions only (stricter by default)" });
+    }
+  }
+
   for (const [event, entries] of Object.entries(settings?.hooks ?? {})) {
     if (event !== "PreToolUse") {
       rules.push({ rule: `hooks.${event}`, outcome: "not mirrored", how: "only PreToolUse guards are mirrored" });
@@ -219,7 +275,17 @@ function buildRestrictions(settings, config, root) {
     }
   }
 
-  return { rules, workspace, outside, deny, hooks, needsHuman, scripts, network };
+  // In Codex the narrower entry wins, so a read-only path inside a denied one would make it readable again.
+  for (const map of [workspace, outside]) {
+    const denied = [...map].filter(([, level]) => level === "deny").map(([key]) => path.resolve(root, expandHome(key)));
+    for (const [key, level] of map) {
+      if (level !== "deny" && denied.some((full) => isInside(full, path.resolve(root, expandHome(key))))) {
+        map.delete(key);
+      }
+    }
+  }
+
+  return { rules, workspace, outside, deny, hooks, needsHuman, scripts, network, reopenProject };
 }
 
 // ---------- generated content ----------
@@ -234,10 +300,16 @@ function renderProfile(id, base, description, restrictions, write, protectedPath
     // F9: a run in a worktree must not read the main checkout's secrets by absolute path.
     outside.push(...inside.filter(([, level]) => level === "deny").map(([key]) => [path.join(checkoutRoot, key), "deny"]));
   }
+  const isProjectDenied = restrictions.workspace.get(".") === "deny";
+  if (!write && restrictions.reopenProject && !isProjectDenied) {
+    inside.unshift([".", "read"]);
+  }
   if (write) {
-    inside.unshift([".", "write"]);
+    if (!restrictions.workspace.has(".")) {
+      inside.unshift([".", "write"]);
+    }
     for (const key of protectedPaths) {
-      if (!restrictions.workspace.has(key)) {
+      if (!isProjectDenied && !restrictions.workspace.has(key)) {
         inside.push([key, "read"]);
       }
     }

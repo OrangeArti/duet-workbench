@@ -68,6 +68,11 @@ A deny on a directory's contents (`Read(dir/**)`) also denies `dir` itself: with
 | `sandbox.network.allowedDomains` | network domain allowlist in the profile *(verify table shape)* | enforced |
 | `sandbox.network.allowLocalBinding` | the matching Codex network option *(verify name)* | enforced |
 | `sandbox.excludedCommands`, `allowUnsandboxedCommands` | none; Codex has no per-command sandbox escape in delegated runs | not mirrored (stricter by default) |
+| `sandbox.filesystem.denyRead`, `sandbox.credentials.files` | filesystem deny for that path. Sandbox path syntax: `/x` is absolute, `x` and `./x` are one path under the project root | enforced |
+| `sandbox.filesystem.denyWrite` | path set to read-only in the profile | enforced |
+| `sandbox.filesystem.ask` | deny (read-only with `access: "write"`), because a delegated run cannot ask, plus an entry under "Needs a human" | enforced |
+| `sandbox.filesystem.allowRead`, `allowWrite` | none, except that `allowRead: ["."]` keeps the project itself readable inside a broader `denyRead` such as `~/` | not mirrored (stricter by default) |
+| `sandbox.credentials.envVars` | none | not mirrored |
 | `hooks.PreToolUse` with a command inside the project and a matcher that includes Bash, Edit, Write or MultiEdit | run through the hook adapter | enforced if V2 passes |
 | `hooks.PreToolUse` whose command is an external binary or absolute path outside the project | none by default; opt in per hook in `.duet-workbench/config.json` | not mirrored (external) |
 | `hooks.PreToolUse` matching only Read, Grep, Glob, NotebookEdit | Codex does not expose those as hookable tools; file reads are covered by filesystem denies | not mirrored (no equivalent) |

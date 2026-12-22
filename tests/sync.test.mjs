@@ -492,3 +492,50 @@ test("remove deletes only its own files from .duet-workbench and keeps a person'
   assert.deepEqual(fs.readdirSync(path.join(root, ".duet-workbench")), ["my-notes.md"]);
   assert.equal(read(root, ".duet-workbench/my-notes.md"), "mine\n");
 });
+
+test("the Claude sandbox's filesystem lists reach the Codex profiles", () => {
+  const root = makeTempDir();
+  write(root, "CLAUDE.md", "# Rules\n");
+  const settings = (filesystem, rest = {}) => {
+    write(root, ".claude/settings.json", JSON.stringify({ sandbox: { filesystem, ...rest } }));
+    applySync(root, { init: true });
+    const toml = read(root, ".codex/config.toml");
+    const [readOnly, writable] = toml.split("[permissions.duet]\n");
+    return { readOnly: readOnly.split("[permissions.duet-read]\n")[1], writable };
+  };
+
+  const plain = settings(
+    { denyRead: ["~/.aws/", "/etc/secret", "private"], denyWrite: ["./infra", "private/sub", "/opt"], ask: ["~/Notes", { path: "reports", access: "write" }], allowWrite: ["/tmp/build"] },
+    { credentials: { files: [{ path: "~/.pgpass", mode: "deny" }], envVars: [{ name: "TOKEN", mode: "deny" }] } }
+  );
+  for (const profile of [plain.readOnly, plain.writable]) {
+    // One path under the root, not `**/private`; `/etc` is absolute, unlike in a permission rule.
+    for (const key of ["~/.aws", "/etc/secret", "private", "~/Notes", "~/.pgpass"]) {
+      assert.ok(profile.includes(`\n"${key}" = "deny"`), key);
+    }
+  }
+  assert.match(plain.writable, /^"infra" = "read"$/m);
+  assert.match(plain.writable, /^"reports" = "read"$/m);
+  assert.match(plain.writable, /^"\/opt" = "read"$/m);
+  // A narrower read entry would open the denied folder again in Codex.
+  assert.doesNotMatch(plain.writable, /private\/sub/);
+  assert.doesNotMatch(plain.writable, /\/tmp\/build/);
+  assert.match(read(root, "AGENTS.md"), /Using `~\/Notes` — Claude Code asks a human/);
+  const outcome = Object.fromEntries(checkSync(root).rules.map((rule) => [rule.rule, rule.outcome]));
+  assert.equal(outcome["sandbox.filesystem.denyRead: ~/.aws/"], "enforced");
+  assert.equal(outcome["sandbox.filesystem.allowWrite"], "not mirrored");
+  assert.equal(outcome["sandbox.credentials.envVars: TOKEN"], "not mirrored");
+
+  // Around the project: re-opened only where Claude re-opens it, and never writable against denyWrite.
+  const parent = path.dirname(root);
+  const reopened = settings({ denyRead: [parent], allowRead: ["."] });
+  assert.match(reopened.readOnly, /^"\." = "read"$/m);
+  assert.match(reopened.writable, /^"\." = "write"$/m);
+  const closed = settings({ denyRead: [parent], allowRead: [path.dirname(parent)] });
+  assert.match(closed.readOnly, /^"\." = "deny"$/m);
+  assert.equal(closed.writable.match(/^"\." = .*$/gm).join(), '"." = "deny"');
+  assert.doesNotMatch(closed.writable, /= "read"/);
+  const frozen = settings({ denyRead: [parent], allowRead: ["."], denyWrite: ["."] });
+  assert.match(frozen.readOnly, /^"\." = "read"$/m);
+  assert.equal(frozen.writable.match(/^"\." = .*$/gm).join(), '"." = "read"');
+});
