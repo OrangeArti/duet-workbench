@@ -1,6 +1,11 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
+## 1.3.0 — 2026-12-22
+
+- **Hints.** In the desktop app, rest the pointer on a button, a menu or the caption over the task field for half a second: a short note says what it does. Preview prompt says whether Shape prompt will rewrite your task, From Claude's prompt says how it works, and Model and Set up link to a page with more.
+- Fixed: in the desktop app the panel shook and jumped back when you scrolled away from a button you had just clicked, most often after Settings and Back. If you scroll away from a field while typing, the text stays but the cursor leaves the field.
+
 ## 1.2.1 — 2026-12-22
 
 - Fixed: `task --resume-last` run from a shell outside a Claude session said "No previous Codex task thread was found" when the plugin's own list had no run for the project, although Codex still had the chat. It now finds the latest one. Inside a Claude session nothing changes: only that session's tasks are continued.
