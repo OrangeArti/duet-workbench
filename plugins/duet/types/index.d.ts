@@ -11,6 +11,12 @@ export type Form = {
   prompt: string | null
   /** The Codex runs box is folded to its header line. */
   runsFolded: boolean
+  /** Desktop: after Send of a background run the panel shrinks to the mini view. Off until ticked. */
+  mini: boolean
+  /** A system notification when a run sent from this session ends. */
+  notify: boolean
+  /** The settings screen is open in place of the working panel. */
+  isSettings: boolean
 }
 
 export type Job = {
@@ -23,6 +29,8 @@ export type Job = {
   elapsed: string
   last: string
   threadId: string | null
+  /** The Claude session that started the run, when the runtime knew it. */
+  sessionId: string | null
   /** Tokens the run has spent so far; null until Codex reports usage. */
   tokens: number | null
   isTask: boolean

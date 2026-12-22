@@ -27,17 +27,36 @@ const FORM: Form = {
   resume: false,
   prompt: null,
   runsFolded: false,
+  mini: false,
+  notify: true,
+  isSettings: false,
 }
+// The settings screen, by category. Kept across sessions in $.store; what changes per task (type,
+// model, effort, access) stays on the working panel.
+type Setting = 'shape' | 'background' | 'notify' | 'mini'
+const SETTINGS: { group: string; items: { key: Setting; label: string; hint: string; isDesktop: boolean }[] }[] = [
+  { group: 'Prompt', items: [{ key: 'shape', label: 'Shape prompt', hint: 'Rewrites the task into a structured prompt and gives the run a short name.', isDesktop: false }] },
+  { group: 'Runs', items: [{ key: 'background', label: 'Run in background', hint: 'Off: the result opens in the panel by itself when the run ends.', isDesktop: false }] },
+  {
+    group: 'Interface',
+    items: [
+      { key: 'notify', label: 'System notification', hint: 'When a run sent from this session ends.', isDesktop: false },
+      { key: 'mini', label: 'Shrink panel while Codex works', hint: 'After Send the panel becomes a small live view. Background runs only.', isDesktop: true },
+    ],
+  },
+]
 const DATA: Data = { codex: '…', auth: '…', mirror: '…', offer: false, models: [], limits: [], jobs: [] }
 const OUT: Out = { title: '', text: '', confirm: null }
 
-const form = atom({ plugin: 'duet', key: 'form' } as const, FORM, { shape: 'form-6' })
-const data = atom({ plugin: 'duet', key: 'data' } as const, DATA, { shape: 'data-2' })
+const form = atom({ plugin: 'duet', key: 'form' } as const, FORM, { shape: 'form-7' })
+const data = atom({ plugin: 'duet', key: 'data' } as const, DATA, { shape: 'data-3' })
 const out = atom({ plugin: 'duet', key: 'out' } as const, OUT, { shape: 'out-1' })
 
 // Module variables: lost on reload, which only costs one missed toast.
 let known: Map<string, string> | null = null
 const follow = new Set<string>()
+// Runs sent from this panel: only their session raises the system notification, not every open window.
+const sent = new Set<string>()
 let shown = ''
 // What the person is typing lives here, not in an atom: an atom write per keystroke redraws
 // the pane, which made the field flicker.
@@ -133,6 +152,7 @@ const refreshJobs = async ($: Engine) => {
       elapsed: job.elapsed ?? '',
       last: job.errorMessage ?? job.progressPreview?.at(-1) ?? '',
       threadId: job.threadId ?? null,
+      sessionId: job.sessionId ?? null,
       tokens: typeof job.tokens === 'number' ? job.tokens : null,
       isTask: job.kind === 'task',
       isPending: job.worktree?.state === 'pending',
@@ -147,6 +167,11 @@ const refreshJobs = async ($: Engine) => {
     const wasActive = ACTIVE.includes(known?.get(job.id) ?? '')
     if (wasActive && !ACTIVE.includes(job.status)) {
       $.ui.toast(`Codex ${job.status}: ${job.title}`)
+      const isOurs = sent.delete(job.id) || (job.sessionId !== null && job.sessionId === (await $.session.id()))
+      if (isOurs && (await read($, form)).notify) {
+        // One key: a newer notification takes the older one's place. Refused or turned off, the toast is enough.
+        void $.ui.notify(`${job.status}: ${job.title}`, { title: 'Codex', key: 'run' }).catch(() => undefined)
+      }
       void refreshLimits($).catch(() => undefined)
       if (follow.delete(job.id)) {
         await show($, `Result ${job.id}`, await rt($, ['result', job.id]))
@@ -225,7 +250,28 @@ const promptOf = async ($: Engine, f: Form): Promise<{ prompt: string; write: bo
   return { prompt: f.shape ? shaped.prompt : draft, write: Boolean(shaped.write) }
 }
 
-const delegate = async ($: Engine) => {
+const loadSettings = async ($: Engine) => {
+  const saved = ((await $.store.get('settings')) ?? {}) as Partial<Record<Setting, unknown>>
+  const kept: Partial<Record<Setting, boolean>> = {}
+  for (const { key } of SETTINGS.flatMap(s => s.items)) {
+    const value = saved[key]
+    if (typeof value === 'boolean') {
+      kept[key] = value
+    }
+  }
+  await update($, form, now => ({ ...now, ...kept }))
+}
+
+const toggle = async ($: Engine, key: Setting) => {
+  await update($, form, now => ({ ...now, [key]: !now[key], ...(key === 'shape' ? { prompt: null } : {}) }))
+  if (key === 'shape') {
+    promptDraft = null
+  }
+  const { shape, background, notify, mini } = await read($, form)
+  await $.store.set('settings', { shape, background, notify, mini })
+}
+
+const delegate = async ($: Engine, surface: string) => {
   const f = await read($, form)
   if (draft.trim() === '' && f.prompt === null) {
     return show($, 'Write the task first.')
@@ -252,6 +298,7 @@ const delegate = async ($: Engine) => {
   if (!started?.jobId) {
     return show($, 'Not started', started?.error ?? 'The runtime gave no answer.')
   }
+  sent.add(started.jobId)
   if (!f.background) {
     follow.add(started.jobId)
   }
@@ -265,6 +312,12 @@ const delegate = async ($: Engine) => {
     f.background ? '' : 'The result shows here when it is done.',
   )
   await refreshJobs($)
+  // A followed run shows its result in the panel, so the panel stays open for it.
+  if (f.mini && f.background && surface === 'desktop') {
+    // The seat is read only when a pane first shows, so an open pane is closed first.
+    await $.ui.close({ id: PANE })
+    await $.ui.open({ id: PANE, title: 'Duet Workbench', placement: 'widget' })
+  }
 }
 
 const refreshAll = ($: Engine) =>
@@ -297,6 +350,23 @@ const fromPrompt = async ($: Engine) => {
   await update($, form, now => ({ ...now }))
 }
 
+// Text picked in the transcript joins the task being written (or its open preview). Nothing is sent.
+const addToTask = async ($: Engine, text: string) => {
+  const f = await read($, form)
+  const join = (old: string) => (old.trim() === '' ? text : `${old}\n${text}`)
+  if (f.prompt !== null) {
+    promptDraft = join(promptDraft ?? f.prompt)
+  } else {
+    draft = join(draft)
+  }
+  await update($, form, now => ({ ...now, isSettings: false }))
+  // A long output on screen would hide the task field.
+  if ((await read($, out)).confirm === null) {
+    await show($, '')
+  }
+  await openPanel($)
+}
+
 // Claude edited its own rules: check the Codex copy again.
 const afterEdit = ($: Engine, path: string) => {
   if (/(^|\/)(CLAUDE\.md|\.claude\/settings(\.local)?\.json)$/.test(path)) {
@@ -314,6 +384,7 @@ export const register: Register = on => {
     // Every 5 s: jobs started by /duet:delegate or a shell show up without a click.
     $.clock.every(5000, () => void refreshJobs($).catch(() => undefined))
     $.clock.after(0, () => void refreshMirror($, true).catch(() => undefined))
+    await loadSettings($).catch(() => undefined)
 
     return next(e)
   })
@@ -347,6 +418,21 @@ export const register: Register = on => {
         {running > 0 && <Text color="suggestion">● {running} running</Text>}
         <Box key="band-spacer" flexGrow={1} />
       </Box>
+    )
+  })
+
+  // The desktop app's right-click menu on the transcript.
+  on('ui.render', { component: 'ContextMenu' }, ($, e, next) => {
+    const text = e.props.selection?.text ?? e.props.code?.text ?? ''
+    if (text.trim() === '') {
+      return next(e)
+    }
+    const { Button, Text } = $.ui.resolve(e)
+
+    return (
+      <Button key="duet-add" onPress={() => addToTask($, text)}>
+        Add to Codex task <Text dimColor>Opens Duet Workbench; you press Send</Text>
+      </Button>
     )
   })
 
@@ -417,7 +503,7 @@ export const register: Register = on => {
       return update($, form, now => ({ ...now, ...patch }))
     }
     const taskInput = (rows: number) => (
-      <Input key="task" placeholder="What should Codex do? Enter sends." submitLabel="↵" rows={rows} value={draft} onInput={text => { draft = text }} onSubmit={text => { draft = text; return delegate($) }} />
+      <Input key="task" placeholder="What should Codex do? Enter sends." submitLabel="↵" rows={rows} value={draft} onInput={text => { draft = text }} onSubmit={text => { draft = text; return delegate($, e.surface) }} />
     )
     // An output taller than the pane gets the pane to itself (reading mode); one that fits stays above the panel.
     // shortcut: rows are estimated from line lengths (wrapping, Markdown and the desktop font differ by a few rows).
@@ -469,8 +555,30 @@ export const register: Register = on => {
         <Box flexGrow={1} />
         <Text size="caption" dimColor>{d.codex.split(';')[0]}</Text>
         <Button key="refresh" label="↻ Refresh" dimColor onPress={() => refreshAll($)} />
+        <Button key="settings" label={f.isSettings ? '← Back' : '⚙ Settings'} dimColor onPress={() => set({ isSettings: !f.isSettings })} />
       </Box>
     )
+    if (f.isSettings) {
+      return (
+        <Box flexDirection="column" gap="md" padding="md">
+          {header}
+          {SETTINGS.map(({ group, items }) => (
+            <Box key={`settings:${group}`} flexDirection="column" gap="sm" borderStyle="round" borderColor="subtle" padding="sm">
+              <Text weight="semibold">{group}</Text>
+              {items.filter(item => !item.isDesktop || e.surface === 'desktop').map(item => (
+                <Box flexDirection="column">
+                  <Box>
+                    <Button key={item.key} label={`${check(f[item.key])} ${item.label}`} onPress={() => toggle($, item.key)} />
+                  </Box>
+                  <Text size="caption" dimColor>{item.hint}</Text>
+                </Box>
+              ))}
+            </Box>
+          ))}
+          <Text size="caption" dimColor>Saved for every project and session.</Text>
+        </Box>
+      )
+    }
     if (isReading) {
       return (
         <Box flexDirection="column" gap="md" padding="md">
@@ -539,10 +647,6 @@ export const register: Register = on => {
           </Box>
         </Box>
 
-        <Box gap="sm" flexWrap="wrap">
-          <Button key="background" label={`${check(f.background)} Background`} onPress={() => set({ background: !f.background })} />
-          <Button key="shape" label={`${check(f.shape)} Shape prompt`} onPress={() => set({ shape: !f.shape, prompt: null })} />
-        </Box>
         {/* f.resume outlives a reload, the module variable does not: never continue without the box showing. */}
         {(isResumeOffered || f.resume) && (
           <Box gap="sm" alignItems="center" flexWrap="wrap">
@@ -561,11 +665,11 @@ export const register: Register = on => {
               <Box flexGrow={1} />
               <Button key="preview-close" label="Close" dimColor onPress={() => set({ prompt: null })} />
             </Box>
-            <Input key="prompt" rows={8} submitLabel="↵" value={promptDraft ?? f.prompt} onInput={text => { promptDraft = text }} onSubmit={text => { promptDraft = text; return delegate($) }} />
+            <Input key="prompt" rows={8} submitLabel="↵" value={promptDraft ?? f.prompt} onInput={text => { promptDraft = text }} onSubmit={text => { promptDraft = text; return delegate($, e.surface) }} />
           </Box>
         )}
         <Box gap="sm" alignItems="center" flexWrap="wrap">
-          <Button key="delegate" label="Send ➜" variant="primary" onPress={() => delegate($)} />
+          <Button key="delegate" label="Send ➜" variant="primary" onPress={() => delegate($, e.surface)} />
           {f.prompt === null && <Button key="preview" label="Preview prompt" dimColor onPress={() => preview($)} />}
           {f.prompt === null && <Button key="from-prompt" label="↓ From Claude's prompt" variant="secondary" onPress={() => fromPrompt($)} />}
         </Box>

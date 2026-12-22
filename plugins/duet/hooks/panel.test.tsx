@@ -1,5 +1,5 @@
 // Run with: claude plugin test plugins/duet
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 import type { TestBody } from 'claude-code/testing'
 
 // The mod types carry no host timers; the test runner has them.
@@ -39,7 +39,12 @@ const fakeRuntime = (on: Parameters<TestBody>[1], override: Record<string, unkno
   let openCodexCalls = 0
   let overlaps = 0
   on('session.root', () => ({ value: '/proj' }))
-  on('ui.open', () => ({ value: { isPlaced: true } }))
+  const opened: unknown[] = []
+  // A test that seeds the store answers it itself.
+  if (!override.ownStore) {
+    mock.store(on)
+  }
+  on('ui.open', (_, e) => (opened.push(e.placement), { value: { isPlaced: true } }))
   on('process.run', async (_, e) => {
     const args = e.argv.slice(2)
     calls.push({ args: [...args], stdin: e.init?.stdin })
@@ -65,7 +70,7 @@ const fakeRuntime = (on: Parameters<TestBody>[1], override: Record<string, unkno
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
 
-  return Object.assign(calls, { overlaps: () => overlaps })
+  return Object.assign(calls, { opened, overlaps: () => overlaps })
 }
 
 test('a task is composed, previewed and sent on stdin, never in argv', async ($, on) => {
@@ -77,7 +82,9 @@ test('a task is composed, previewed and sent on stdin, never in argv', async ($,
     const ui = await $.ui.mount({ ...PANE, surface })
     // Shape prompt is off until asked for; the form outlives the mount, so it is ticked once.
     if (surface === 'terminal') {
+      await ui.press({ key: 'settings' })
       await ui.press({ key: 'shape' })
+      await ui.press({ key: 'settings' })
     }
 
     await ui.input({ key: 'task', text: 'fix the login; rm -rf /', kind: 'change' })
@@ -298,5 +305,114 @@ test('From Claude\'s prompt moves the dictated text into the task field and clea
   // A short notice has no text to read, so the form stays.
   expect(await ui.find({ type: 'Input', key: 'task' })).toBeDefined()
   expect(filled).toEqual([''])
+  await ui.unmount()
+})
+
+test('the right-click menu puts the selection into the task field and sends nothing', async ($, on) => {
+  const calls = fakeRuntime(on)
+  const menu = { plugin: 'duet', component: 'ContextMenu', requestId: 'menu-1', surface: 'desktop' } as const
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'task', text: 'look at this:', kind: 'change' })
+
+  const onText = await $.ui.mount({ ...menu, props: { selection: { text: 'TypeError in login.ts' } } })
+  await onText.press({ key: 'duet-add' })
+  expect((await ui.find({ type: 'Input', key: 'task' }))?.props.value).toBe('look at this:\nTypeError in login.ts')
+  expect(calls.some(call => call.args[0] === 'task')).toBe(false)
+  await onText.unmount()
+
+  // With a preview open the text joins the previewed prompt, which keeps its edits.
+  await ui.press({ key: 'preview' })
+  await ui.input({ key: 'prompt', text: 'edited', kind: 'change' })
+  const onCode = await $.ui.mount({ ...menu, props: { code: { text: 'login()', isBlock: false } } })
+  await onCode.press({ key: 'duet-add' })
+  expect((await ui.find({ type: 'Input', key: 'prompt' }))?.props.value).toBe('edited\nlogin()')
+  await onCode.unmount()
+
+  // Nothing under the pointer: no row of ours.
+  const onNothing = await $.ui.mount({ ...menu, props: {} })
+  expect(await onNothing.find({ key: 'duet-add' })).toBeUndefined()
+  await onNothing.unmount()
+  await ui.unmount()
+})
+
+test('a finished run raises one system notification, only in the session that sent it', async ($, on) => {
+  const status: Record<string, unknown> = { running: [], latestFinished: null, recent: [] }
+  fakeRuntime(on, { status })
+  const notes: unknown[] = []
+  on('ui.notify', (_, e) => (notes.push([e.text, e.key]), { value: { isSent: true, channel: 'client' } }))
+  on('session.id', () => ({ value: 'here' }))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await ui.input({ key: 'task', text: 'why does login fail' })
+  const runs = (state: string) => [
+    { ...JOB, status: state },
+    { ...JOB, id: 'task-8', title: 'Delegated here', status: state, sessionId: 'here' },
+    { ...JOB, id: 'task-9', title: 'Another window', status: state, sessionId: 'elsewhere' },
+  ]
+  status.running = runs('running')
+  await ui.press({ key: 'refresh' })
+  expect(notes).toEqual([])
+  status.running = []
+  status.recent = runs('completed')
+  await ui.press({ key: 'refresh' })
+  await ui.press({ key: 'refresh' })
+  expect(notes).toEqual([['completed: Fix login', 'run'], ['completed: Delegated here', 'run']])
+  await ui.unmount()
+})
+
+test('the panel shrinks after Send only when that is ticked, and never in the terminal', async ($, on) => {
+  const { opened } = fakeRuntime(on)
+  on('ui.close', () => ({ value: undefined }))
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  const flip = async (key: string) => {
+    await ui.press({ key: 'settings' })
+    await ui.press({ key })
+    await ui.press({ key: 'settings' })
+  }
+  await ui.input({ key: 'task', text: 'why does login fail' })
+  expect(opened).toEqual([])
+
+  await flip('mini')
+  await ui.input({ key: 'task', text: 'why does login fail' })
+  expect(opened).toEqual(['widget'])
+  // A run whose result shows in the panel keeps the panel.
+  await flip('background')
+  await ui.input({ key: 'task', text: 'why does login fail' })
+  await flip('background')
+  await ui.unmount()
+
+  const term = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await term.press({ key: 'settings' })
+  expect(await term.find({ key: 'notify' })).toBeDefined()
+  expect(await term.find({ key: 'mini' })).toBeUndefined()
+  await term.press({ key: 'settings' })
+  await term.input({ key: 'task', text: 'why does login fail' })
+  expect(opened).toEqual(['widget'])
+  await term.unmount()
+})
+
+test('settings live on their own screen, and are kept for later sessions', async ($, on) => {
+  fakeRuntime(on, { ownStore: true })
+  on('command.register', () => ({ value: { command: 'duet' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  const stored: unknown[] = []
+  on('store.get', () => ({ value: { shape: true, mini: 'yes', stray: true } }))
+  on('store.set', (_, e) => (stored.push(e.value), { value: undefined }))
+  mock.clock(on)
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // The working panel carries no tick boxes.
+  expect(await ui.find({ type: 'Button', text: /^[☑☐]/ })).toBeUndefined()
+
+  await ui.press({ key: 'settings' })
+  expect(await ui.find({ type: 'Input', key: 'task' })).toBeUndefined()
+  // What was saved is back; a value of the wrong kind falls to the default.
+  expect((await ui.find({ key: 'shape' }))?.text).toBe('☑ Shape prompt')
+  expect((await ui.find({ key: 'mini' }))?.text).toBe('☐ Shrink panel while Codex works')
+  await ui.press({ key: 'notify' })
+  expect((await ui.find({ key: 'notify' }))?.text).toBe('☐ System notification')
+  expect(stored).toEqual([{ shape: true, background: true, notify: false, mini: false }])
+
+  await ui.press({ key: 'settings' })
+  expect(await ui.find({ type: 'Input', key: 'task' })).toBeDefined()
   await ui.unmount()
 })
