@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/OrangeArti/duet-workbench/actions/workflows/ci.yml"><img src="https://github.com/OrangeArti/duet-workbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.1.0-informational.svg" alt="Version 1.1.0">
+  <img src="https://img.shields.io/badge/version-1.2.0-informational.svg" alt="Version 1.2.0">
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2018.18-brightgreen.svg" alt="Node 18.18 or newer">
 </p>
 
@@ -92,6 +92,7 @@ then start a new session or run `/reload-plugins`. Installed from a local folder
   - *Runs* — Run in background (on by default). Off, the result opens in the panel by itself when the run ends.
   - *Interface* — System notification (on by default) when a run sent from this session ends; Shrink panel while Codex works (off by default, desktop app) turns the panel into a small live view after Send.
 - **Right-click.** In the desktop app, select text or point at code in the chat, right-click and pick `Add to Codex task`: it joins the task field, and nothing is sent until you press Send.
+- **In the Codex app.** Chats started by Duet Workbench go into a section of their own, `Duet Workbench`, instead of among your recents. You can rename the section, and a chat you move elsewhere stays there. A Codex version without chat sections works as before.
 - **Access.** Auto by default: a task that asks for a change ("fix…", "add…", «почини…») runs with Write, anything else Read-only; when the words are unclear it stays Read-only. Pick Read-only or Write yourself to fix it either way. With Write, Codex edits in its own git worktree (`duet/<job-id>`); Apply brings the changes into your working tree staged, Discard drops them.
 - **Limits.** Two bars show how much of the Codex session (5-hour) and weekly quota is left, in percent, with the reset time. Each run's row shows the tokens it spent.
 - **Same thread.** Continue on the last run adds a ticked "Same Codex thread" box above Send: the next task goes into that conversation. Untick it to start fresh. Access is chosen anew for every message, so a thread can go from writing to reading and back. Once a thread has two or more runs, History shows the whole conversation; `/duet history` prints it in the main window.

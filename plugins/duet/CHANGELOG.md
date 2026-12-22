@@ -1,6 +1,13 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
+## 1.2.0 — 2026-12-22
+
+- **Codex chats in a section of their own.** Every task you send opens a chat in Codex, and those piled up among your own chats. They now go into a `Duet Workbench` section by themselves; nothing is archived, deleted or renamed.
+- The first run also moves the chats earlier versions left. Your own chats, and any chat you already put in a section, are not touched.
+- You can rename the section. A chat you move out of it stays where you put it.
+- A Codex version without chat sections runs tasks as before.
+
 ## 1.1.0 — 2026-12-22
 
 - **Settings screen.** `⚙ Settings` in the panel header holds the tick boxes, by category: Prompt, Runs, Interface. They used to crowd the task form and were forgotten with the session; now they are kept for every project and session.
