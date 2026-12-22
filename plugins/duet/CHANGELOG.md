@@ -1,6 +1,10 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
+## 1.2.1 — 2026-12-22
+
+- Fixed: `task --resume-last` run from a shell outside a Claude session said "No previous Codex task thread was found" when the plugin's own list had no run for the project, although Codex still had the chat. It now finds the latest one. Inside a Claude session nothing changes: only that session's tasks are continued.
+
 ## 1.2.0 — 2026-12-22
 
 - **Codex chats in a section of their own.** Every task you send opens a chat in Codex, and those piled up among your own chats. They now go into a `Duet Workbench` section by themselves; nothing is archived, deleted or renamed.
