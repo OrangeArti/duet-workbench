@@ -3,7 +3,7 @@
 // human edits the preview. The codex-worker subagent still shapes with the full skill.
 
 const AUTONOMY =
-  "Work without asking me questions. If something is unclear, take the most reasonable low-risk reading and say which reading you took. Stop and report instead of acting if a step would be destructive or irreversible.";
+  "Work without asking me questions. If something is unclear, take the most reasonable low-risk reading and say which reading you took. Stop and report instead of acting if a step would be destructive or irreversible. If your approach is blocked, try another within the scope of the goal; if only part of the work is blocked, finish the rest and report what is left and why.";
 
 const RECIPES = {
   implement: {

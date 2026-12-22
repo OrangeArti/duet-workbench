@@ -1,16 +1,19 @@
 {
-  "checked": "2026-11-12",
+  "checked": "2026-12-22",
   "note": "Fallback catalog, used when Codex cannot be asked (model/list). Unknown names still pass through to Codex.",
   "aliases": {
-    "sol": "gpt-6.1-sol",
-    "astra": "gpt-6-astra",
+    "sol": "gpt-6.2-sol",
+    "astra": "gpt-6.3-astra",
     "terra": "gpt-6.1-terra",
     "luna": "gpt-6-luna"
   },
   "models": [
-    { "id": "gpt-6.1-sol", "isDefault": true, "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
-    { "id": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
+    { "id": "gpt-6.3-astra", "isDefault": true, "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
+    { "id": "gpt-6.2-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
+    { "id": "gpt-6.2-sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
     { "id": "gpt-6.1-terra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
+    { "id": "gpt-6.1-sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
+    { "id": "gpt-6-astra", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "low" },
     { "id": "gpt-6-sol", "efforts": ["low", "medium", "high", "xhigh", "max", "ultra"], "defaultEffort": "medium" },
     { "id": "gpt-6-luna", "efforts": ["low", "medium", "high", "xhigh", "max"], "defaultEffort": "medium" }
   ]

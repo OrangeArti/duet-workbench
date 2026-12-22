@@ -15,7 +15,9 @@ Effort values in the config reference: `low`, `medium`, `high`, `xhigh`, `max`, 
 
 Retired for ChatGPT sign-in: `gpt-5.4`, `gpt-5.4-mini` (2026-08-31), `gpt-5.3-codex-spark` (2026-09-14), `gpt-5.5` (2026-10-14); `gpt-5.2`, `gpt-5.3-codex` earlier. API-key sessions are not affected by the GPT-5.5 retirement.
 
-Latest CLI seen: 0.167.1 (2026-11-11). 0.164.0 added prompt presets and inline `/model`; 0.162.0 added managed git worktrees.
+**Update 2026-12-22** (live `model/list` on CLI 0.169.0, Codex Models page, Codex release notes): `gpt-6.3-astra` (2026-12-11) is the new flagship and the list's default; `gpt-6.2-sol` is the everyday model; `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol` are previous generations, still listed. The aliases `astra` and `sol` point to 6.3 and 6.2. Persistent mode has no field in `turn/start` or `thread/start` (app-server protocol, rust-v0.179.0). Codex 0.173.0 added `onFailure: "block"` for `PreToolUse` hooks. The table above and the notes below are the 2026-11-12 state.
+
+Latest CLI seen on 2026-11-12: 0.167.1 (2026-11-11). 0.164.0 added prompt presets and inline `/model`; 0.162.0 added managed git worktrees.
 
 ## Prompting the GPT-6 family
 

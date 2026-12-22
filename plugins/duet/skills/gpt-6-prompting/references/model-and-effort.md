@@ -1,15 +1,15 @@
 # Models and reasoning effort in Codex
 
-Checked 2026-11-12 against the Codex Models page, the Codex configuration reference and OpenAI's "Using GPT-6" guide. Availability depends on plan, client, workspace settings and rollout, so treat this as a starting point and trust what `codex` itself reports (`/model` in the CLI).
+Checked 2026-12-22 against the live Codex model list, the Codex Models page and OpenAI's "Using GPT-6.3" guide. Availability depends on plan, client, workspace settings and rollout, so treat this as a starting point and trust what `codex` itself reports (`/model` in the CLI).
 
 ## Models
 
 | Alias | Model id | Use it for | Suggested starting effort |
 |---|---|---|---|
-| `sol` | `gpt-6.1-sol` | Default for coding, research and long-running agent work. Near-Astra quality at lower cost. | the client default |
-| `astra` | `gpt-6-astra` | The hardest reasoning and end-to-end work, when Sol's answer misses connections. Uses the most allowance. | `low` |
+| `astra` | `gpt-6.3-astra` | The hardest end-to-end work: sustained reasoning across code, apps or research. Codex's own default for eligible accounts with no model configured (CLI 0.178.0 and later). | `low` |
+| `sol` | `gpt-6.2-sol` | Fast everyday choice: editing code, drafting documents, turning several sources into a plan. | the client default |
 | `terra` | `gpt-6.1-terra` | Clear writing, visual understanding, computer use. Needs Codex CLI 0.159.0 or later. | no official suggestion; start at the client default |
-| `luna` | `gpt-6-luna` | Focused, repeatable, high-volume work: extraction, summaries, small scoped edits. The only choice on Free and Go plans. | `high` |
+| `luna` | `gpt-6-luna` | Focused, repeatable, high-volume work: extraction, summaries, small scoped edits. | `high` |
 
 ## Effort levels
 
@@ -24,14 +24,16 @@ Checked 2026-11-12 against the Codex Models page, the Codex configuration refere
 
 Notes:
 
-- `none` exists only on some models (GPT-6.1 Terra, GPT-6 Luna, GPT-6 Sol). GPT-6.1 Sol and GPT-6 Astra do not accept `none` or `minimal`; use `low`.
+- No model in the Codex list offers `none` or `minimal`; use `low`.
+- `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra` and `gpt-6-sol` are previous generations: still listed, pass the full id to use one.
+- Persistent mode (GPT-6.3 Astra, `/persistent` in the Codex CLI) is not an effort level; do not pass it as `--effort`.
 - GPT-6 Luna supports up to `max`, not `ultra`.
 - Effort levels do not map one-to-one across model generations. Do not carry a setting from an older model over blindly; start from the suggestion above and adjust on a task you understand.
-- Speed tiers (Fast, Ultrafast) are separate from effort and consume allowance at a higher rate.
+- Speed tiers (Fast, Ultrafast) are separate from effort and consume allowance at a higher rate. GPT-6.3 Astra has Fast but not Ultrafast.
 
 ## Retired for ChatGPT sign-in
 
-Every model name from before the GPT-6 family is retired; replace it with `gpt-6.1-sol`, or `gpt-6-luna` for speed and volume.
+Every model name from before the GPT-6 family is retired; replace it with `gpt-6.2-sol`, or `gpt-6-luna` for speed and volume.
 Check `~/.codex/config.toml`, project `.codex/config.toml`, custom agents and scripts for these names.
 
 ## Picking for a delegated task
@@ -46,5 +48,6 @@ Check `~/.codex/config.toml`, project `.codex/config.toml`, custom agents and sc
 
 - https://learn.chatgpt.com/docs/models
 - https://developers.openai.com/codex/config-reference
-- https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-sol
+- https://developers.openai.com/api/docs/guides/latest-model
+- https://developers.openai.com/api/docs/models/gpt-6.3-astra
 - https://openai.com/index/practical-guide-building-gpt-6/

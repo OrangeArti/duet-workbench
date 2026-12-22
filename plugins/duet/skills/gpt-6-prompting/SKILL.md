@@ -1,6 +1,6 @@
 ---
 name: gpt-6-prompting
-description: Internal guidance for composing Codex prompts for the GPT-6 model family (GPT-6.1 Sol, GPT-6.1 Terra, GPT-6 Luna, GPT-6 Astra) and for choosing model and reasoning effort inside the Codex Claude Code plugin
+description: Internal guidance for composing Codex prompts for the GPT-6 model family (GPT-6.3 Astra, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna) and for choosing model and reasoning effort inside the Codex Claude Code plugin
 user-invocable: false
 ---
 
@@ -8,7 +8,7 @@ user-invocable: false
 
 Use this skill when `duet:codex-worker` hands a task to Codex. Model names from before the GPT-6 family are retired for ChatGPT sign-in, so never pass them.
 
-Last checked against OpenAI documentation: 2026-11-12. Model names and effort levels change; if Codex rejects a model or effort, drop the flag and let Codex use its own default.
+Last checked against OpenAI documentation: 2026-12-22. Model names and effort levels change; if Codex rejects a model or effort, drop the flag and let Codex use its own default.
 
 ## The prompt contract
 
@@ -21,7 +21,7 @@ Write an assignment, not a script. GPT-6 models work best when the prompt fixes 
 
 Then add only what the task needs:
 
-- **Autonomy line** (almost always, because a delegated run has nobody to answer questions): tell Codex to infer intent, make reasonable low-risk assumptions, keep going to completion, and list its assumptions in the final report. Tell it to stop only before destructive or irreversible actions.
+- **Autonomy line** (almost always, because a delegated run has nobody to answer questions): tell Codex to infer intent, make reasonable low-risk assumptions, keep going to completion, and list its assumptions in the final report. Tell it to stop only before destructive or irreversible actions. If its approach is blocked, it should try another within the task's scope; if only part of the task is blocked, finish the rest and report what is left and why, never swap in a different result silently.
 - **Verification scope**: name the checks to run. GPT-6 models tend to over-test, so say when testing is unnecessary (small, reversible edits) and that checks are rerun only after new changes or failures.
 - **Output shape**: the default output is long and heavily formatted. Ask for the main point first, short paragraphs, lists only for parallel items, no closing recap, and the exact sections you need back.
 - **Grounding** (review, diagnosis, research): separate observed facts from inferences; mark hypotheses as such.

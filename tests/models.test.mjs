@@ -82,7 +82,7 @@ test("aliases resolve and unknown models and efforts still reach Codex", () => {
   assert.equal(resolveModelAlias("Luna"), "gpt-6-luna");
   const repo = makeRepo();
   const alias = runTask(repo, ["--model", "astra", "--effort", "ultra", "go"]);
-  assert.equal(alias.state.lastTurnStart.model, "gpt-6-astra");
+  assert.equal(alias.state.lastTurnStart.model, "gpt-6.3-astra");
   assert.equal(alias.state.lastTurnStart.effort, "ultra");
 
   const unknown = runTask(repo, ["--model", "some-future-model", "--effort", "hyper", "go"]);
@@ -100,7 +100,7 @@ test("models --json returns the live list from Codex, marked with its source", (
   assert.equal(catalog.source, "codex");
   assert.deepEqual(catalog.models.map((model) => model.id), ["fake-live-model"]);
   assert.deepEqual(catalog.models[0].efforts, ["low", "ultra"]);
-  assert.equal(catalog.aliases.sol, "gpt-6.1-sol");
+  assert.equal(catalog.aliases.sol, "gpt-6.2-sol");
 });
 
 test("models falls back to models.json when Codex cannot list models", () => {
