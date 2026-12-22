@@ -416,3 +416,24 @@ test('settings live on their own screen, and are kept for later sessions', async
   expect(await ui.find({ type: 'Input', key: 'task' })).toBeDefined()
   await ui.unmount()
 })
+
+test('in the desktop app the control used last is let go two rows away from it, so scrolling is not pulled back', async ($, on) => {
+  fakeRuntime(on)
+  on('ui.focus', { plugin: '*' }, () => ({}))
+  on('ui.scroll', () => ({}))
+  const site = { component: 'Pane', requestId: 'duet', origin: { kind: 'person' } } as const
+  const scroll = (by: number) => $.ui.scroll({ ...site, by, offset: by, bodyRows: 40, contentRows: 60 })
+  for (const [surface, after] of [['terminal', 'task'], ['desktop', 'task~1']] as const) {
+    const ui = await $.ui.mount({ ...PANE, surface })
+    await $.ui.focus({ ...site, plugin: 'duet', element: 'task' })
+    await scroll(1)
+    await ui.press({ key: 'refresh' })
+    expect(await ui.find({ key: 'task' }), surface).toBeDefined()
+    await $.ui.focus({ ...site, plugin: 'duet', element: 'task' })
+    await scroll(1)
+    await scroll(1)
+    await ui.press({ key: 'refresh' })
+    expect(await ui.find({ key: after }), surface).toBeDefined()
+    await ui.unmount()
+  }
+})

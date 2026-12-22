@@ -58,6 +58,15 @@ const follow = new Set<string>()
 // Runs sent from this panel: only their session raises the system notification, not every open window.
 const sent = new Set<string>()
 let shown = ''
+// After a redraw the desktop app finds the control used last by its key, focuses it and so scrolls back to it,
+// and every scroll step is a redraw: the panel shook when scrolled away from a clicked button (traced 2026-12-22).
+// Two rows away from it the control gets a new key, and the app lets it go. One row is left alone, so a brush of
+// the trackpad does not take the caret from a field.
+let isOnDesktop = false
+let held = { key: '', rows: 0 }
+const releases = new Map<string, number>()
+const withLiveKey = <P extends { key?: string }>(props: P): P => (releases.has(props.key ?? '') ? { ...props, key: `${props.key}~${releases.get(props.key ?? '')}` } : props)
+const hold = (element: string | undefined) => { held = { key: (element ?? '').split('~')[0] ?? '', rows: 0 } }
 // What the person is typing lives here, not in an atom: an atom write per keystroke redraws
 // the pane, which made the field flicker.
 let draft = ''
@@ -450,9 +459,33 @@ export const register: Register = on => {
     return ran
   }).catch(($, e, next) => next(e))
 
+  on('ui.focus', { requestId: PANE }, ($, e, next) => {
+    hold(e.element)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('ui.press', { requestId: PANE }, ($, e, next) => {
+    hold(e.element)
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+  on('ui.scroll', { requestId: PANE }, ($, e, next) => {
+    held.rows += e.by
+    if (isOnDesktop && held.key !== '' && Math.abs(held.rows) >= 2) {
+      releases.set(held.key, (releases.get(held.key) ?? 0) + 1)
+      hold('')
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
+    isOnDesktop = e.surface === 'desktop'
     const ui = $.ui.resolve(e)
-    const { Box, Text, Button, Input, Select, Progress, Markdown } = ui
+    const { Box, Text, Progress, Markdown } = ui
+    const Button: typeof ui.Button = props => ui.Button(withLiveKey(props))
+    const Input: typeof ui.Input = props => ui.Input(withLiveKey(props))
+    const Select: typeof ui.Select = props => ui.Select(withLiveKey(props))
     const f = await read($, form)
     const d = await read($, data)
     const o = await read($, out)
