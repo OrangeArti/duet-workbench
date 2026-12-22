@@ -1,6 +1,18 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
+## 1.1.0 — 2026-12-22
+
+- **Settings screen.** `⚙ Settings` in the panel header holds the tick boxes, by category: Prompt, Runs, Interface. They used to crowd the task form and were forgotten with the session; now they are kept for every project and session.
+- **New OpenAI models.** `astra` is GPT-6.3 Astra and `sol` is GPT-6.2 Sol. The aliases still pointed to GPT-6 Astra and GPT-6.1 Sol. The model advice and the offline model list are updated too.
+- **More of your restrictions reach Codex.** The mirror now copies the Claude sandbox's file lists: `sandbox.filesystem.denyRead`, `denyWrite` and `ask`, and `sandbox.credentials.files`. They were skipped without a word before. Projects already set up get them on the next sync.
+- A read-only rule inside a denied folder no longer makes that folder's part readable to Codex again.
+- **Right-click → Add to Codex task** (desktop app): selected text or code from the chat joins the task field. Nothing is sent until you press Send.
+- **System notification** when a run ends, only from the session that sent it. A newer one replaces the older. Can be turned off in Settings.
+- **Shrink panel while Codex works** (desktop app, off by default): after Send the panel becomes a small live view.
+- Shaped prompts tell Codex to try another approach when one is blocked, and to finish the rest when only a part is.
+- Needs Claude Code 2.1.323 or newer. Earlier versions said 2.1.321, where the panel could not draw a run in progress or the limits.
+
 ## 1.0.8 — 2026-11-27
 
 - Hotfix for 1.0.7: a short output no longer hides the panel. A result that fits stays above the task form, the runs and the project box, as it did before 1.0.7. Only an output taller than the panel is read on its own, with **↓ Bottom**, **↑ Top** and **Close** at both ends.

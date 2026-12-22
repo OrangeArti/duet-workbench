@@ -11,7 +11,7 @@
 <p align="center">
   <a href="https://github.com/OrangeArti/duet-workbench/actions/workflows/ci.yml"><img src="https://github.com/OrangeArti/duet-workbench/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0"></a>
-  <img src="https://img.shields.io/badge/version-1.0.8-informational.svg" alt="Version 1.0.8">
+  <img src="https://img.shields.io/badge/version-1.1.0-informational.svg" alt="Version 1.1.0">
   <img src="https://img.shields.io/badge/node-%E2%89%A5%2018.18-brightgreen.svg" alt="Node 18.18 or newer">
 </p>
 
@@ -51,7 +51,7 @@ Duet Workbench started from [openai/codex-plugin-cc](https://github.com/openai/c
 
 ## Requirements
 
-- Claude Code with plugin support, Node 18.18 or newer.
+- Claude Code 2.1.323 or newer, Node 18.18 or newer.
 - The Codex CLI, 0.159.0 or newer, signed in: `codex login`.
 
 ## Install
@@ -86,7 +86,12 @@ then start a new session or run `/reload-plugins`. Installed from a local folder
 ## Use
 
 - **Panel.** Press `Duet Workbench` above the prompt, or run `/duet`. Write the task, press Enter or Send. `↻ Refresh` in the header re-reads sign-in, models and runs.
-- **Task type.** Auto reads the type off the task's words; or pick Implement, Diagnose, Review, Research or Parallel audit. Preview shows the exact prompt before it is sent, and you can edit it. Shape prompt (off by default) rewrites the task into a structured prompt for the chosen type and gives the run a short name.
+- **Task type.** Auto reads the type off the task's words; or pick Implement, Diagnose, Review, Research or Parallel audit. Preview shows the exact prompt before it is sent, and you can edit it.
+- **Settings.** `⚙ Settings` in the header opens a screen of tick boxes, kept for every project and session; `← Back` returns to the panel.
+  - *Prompt* — Shape prompt (off by default) rewrites the task into a structured prompt for the chosen type and gives the run a short name.
+  - *Runs* — Run in background (on by default). Off, the result opens in the panel by itself when the run ends.
+  - *Interface* — System notification (on by default) when a run sent from this session ends; Shrink panel while Codex works (off by default, desktop app) turns the panel into a small live view after Send.
+- **Right-click.** In the desktop app, select text or point at code in the chat, right-click and pick `Add to Codex task`: it joins the task field, and nothing is sent until you press Send.
 - **Access.** Auto by default: a task that asks for a change ("fix…", "add…", «почини…») runs with Write, anything else Read-only; when the words are unclear it stays Read-only. Pick Read-only or Write yourself to fix it either way. With Write, Codex edits in its own git worktree (`duet/<job-id>`); Apply brings the changes into your working tree staged, Discard drops them.
 - **Limits.** Two bars show how much of the Codex session (5-hour) and weekly quota is left, in percent, with the reset time. Each run's row shows the tokens it spent.
 - **Same thread.** Continue on the last run adds a ticked "Same Codex thread" box above Send: the next task goes into that conversation. Untick it to start fresh. Access is chosen anew for every message, so a thread can go from writing to reading and back. Once a thread has two or more runs, History shows the whole conversation; `/duet history` prints it in the main window.
@@ -108,7 +113,7 @@ then start a new session or run `/reload-plugins`. Installed from a local folder
 
 ## Project setup (the mirror)
 
-`/duet:init` copies restrictions from `CLAUDE.md` and `.claude/settings*.json` into `AGENTS.md` and `.codex/`. It shows a preview first. It only ever copies restrictions: it never loosens the sandbox, never bypasses hook trust, and never edits `.claude/` or `CLAUDE.md`. Everything it writes is recorded in a ledger, and `/duet:remove` restores the project exactly. A project that was never set up is left alone, apart from a one-line offer when it has security rules.
+`/duet:init` copies restrictions from `CLAUDE.md` and `.claude/settings*.json` into `AGENTS.md` and `.codex/`. It shows a preview first. It only ever copies restrictions: it never loosens the sandbox, never bypasses hook trust, and never edits `.claude/` or `CLAUDE.md`. Permission rules, `PreToolUse` guards and the Claude sandbox's own file lists (`sandbox.filesystem`, `sandbox.credentials.files`) are covered. Everything it writes is recorded in a ledger, and `/duet:remove` restores the project exactly. A project that was never set up is left alone, apart from a one-line offer when it has security rules.
 
 Limits: rules that match a command prefix see only the shell line Codex runs; the hard boundary is the filesystem denies and the network being off. `docs/sync-mapping.md` lists what maps to what.
 
