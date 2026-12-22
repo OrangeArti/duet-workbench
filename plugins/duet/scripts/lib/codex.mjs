@@ -40,13 +40,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { readJsonFile } from "./fs.mjs";
+import { readJsonFile, writeJsonFile } from "./fs.mjs";
 import { BROKER_BUSY_RPC_CODE, BROKER_ENDPOINT_ENV, CodexAppServerClient } from "./app-server.mjs";
 import { loadBrokerSession } from "./broker-lifecycle.mjs";
 import { binaryAvailable } from "./process.mjs";
+import { resolveStateRoot } from "./state.mjs";
 
 const SERVICE_NAME = "claude_code_codex_plugin";
 const TASK_THREAD_PREFIX = "Codex Companion Task";
+const THREAD_SECTION_NAME = "Duet Workbench";
 const DEFAULT_CONTINUE_PROMPT =
   "Continue from the current thread state. Pick the next highest-value step and follow through until the task is resolved.";
 const EXTERNAL_AGENT_IMPORT_COMPLETED = "externalAgentConfig/import/completed";
@@ -783,6 +785,44 @@ async function startThread(client, cwd, options = {}) {
   return response;
 }
 
+// Puts the plugin's chats into a section of their own in the Codex app, instead of among the person's recents.
+// The section is known by its id, so the person can rename it; a chat they move elsewhere stays there.
+// shortcut: two first-ever runs at the same moment can each create a section; add a lock if that is ever seen.
+async function fileThreadInSection(client, threadId) {
+  const stateFile = path.join(resolveStateRoot(), "codex-section.json");
+  let savedId = null;
+  try {
+    savedId = readJsonFile(stateFile).id;
+  } catch {
+    // first run, or an unreadable file: find the section by name
+  }
+  const { data } = await client.request("threadSection/list", { limit: 100 });
+  let section = data.find(({ id }) => id === savedId) ?? data.find(({ name }) => name === THREAD_SECTION_NAME);
+  const isNew = !section;
+  if (isNew) {
+    ({ section } = await client.request("threadSection/create", { name: THREAD_SECTION_NAME }));
+  }
+  if (section.id !== savedId) {
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    writeJsonFile(stateFile, { id: section.id });
+  }
+  await client.request("thread/section/move", { threadId, sectionId: section.id });
+  if (!isNew) {
+    return;
+  }
+  // Once, with the new section: the chats earlier versions left among the recents.
+  const earlier = [];
+  let cursor = null;
+  do {
+    const page = await client.request("thread/list", { limit: 100, cursor, sectionId: null, sourceKinds: ["vscode", "appServer"] });
+    earlier.push(...page.data.filter((thread) => thread.id !== threadId && thread.name?.startsWith(TASK_THREAD_PREFIX)));
+    cursor = page.nextCursor ?? null;
+  } while (cursor);
+  for (const thread of earlier) {
+    await client.request("thread/section/move", { threadId: thread.id, sectionId: section.id });
+  }
+}
+
 async function resumeThread(client, threadId, cwd, options = {}) {
   return client.request("thread/resume", buildResumeParams(threadId, cwd, options));
 }
@@ -1167,6 +1207,14 @@ export async function runAppServerTurn(cwd, options = {}) {
         threadName: options.persistThread ? options.threadName : options.threadName ?? null
       });
       threadId = response.thread.id;
+      if (options.persistThread) {
+        try {
+          await fileThreadInSection(client, threadId);
+        } catch (error) {
+          // Tidiness only (an older Codex has no sections): the run goes on.
+          emitProgress(options.onProgress, `Chat not grouped in the Codex app: ${shorten(error?.message, 160)}`, "starting");
+        }
+      }
     }
 
     emitProgress(options.onProgress, `Thread ready (${threadId}).`, "starting", {

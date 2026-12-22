@@ -56,6 +56,7 @@ function buildThread(thread) {
     agentRole: null,
     gitInfo: null,
     name: thread.name || null,
+    section: thread.section || null,
     turns: []
   };
 }
@@ -361,10 +362,35 @@ rl.on("line", (line) => {
         break;
       }
 
+      case "threadSection/list":
+        if (BEHAVIOR === "no-sections") {
+          throw new Error("Invalid request: unknown variant \`threadSection/list\`");
+        }
+        send({ id: message.id, result: { data: state.sections || [], nextCursor: null } });
+        break;
+
+      case "threadSection/create": {
+        const section = { id: "sec_" + ((state.sections || []).length + 1), name: message.params.name, appearance: null };
+        state.sections = [...(state.sections || []), section];
+        saveState(state);
+        send({ id: message.id, result: { section } });
+        break;
+      }
+
+      case "thread/section/move": {
+        ensureThread(state, message.params.threadId).section = message.params.sectionId;
+        saveState(state);
+        send({ id: message.id, result: {} });
+        break;
+      }
+
       case "thread/list": {
         let threads = state.threads.slice();
         if (message.params.cwd) {
           threads = threads.filter((thread) => thread.cwd === message.params.cwd);
+        }
+        if (message.params.sectionId === null) {
+          threads = threads.filter((thread) => !thread.section);
         }
         if (message.params.searchTerm) {
           threads = threads.filter((thread) => (thread.name || "").includes(message.params.searchTerm));

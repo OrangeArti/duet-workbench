@@ -2360,3 +2360,50 @@ test("setup and status honor --cwd when reading shared session runtime", () => {
   assert.equal(payload.sessionRuntime.mode, "shared");
   assert.equal(payload.sessionRuntime.endpoint, "unix:/tmp/fake-broker.sock");
 });
+
+test("task chats go into a section of their own, once found by id, with the earlier ones", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir);
+  initGitRepo(repo);
+  const statePath = path.join(binDir, "fake-codex-state.json");
+  const thread = (id, name, section = null) => ({ id, name, section, cwd: "/elsewhere", createdAt: 1, updatedAt: 1 });
+  fs.writeFileSync(statePath, JSON.stringify({ nextThreadId: 1, nextTurnId: 1, appServerStarts: 0, capabilities: null, lastInterrupt: null, threads: [
+    thread("old", "Codex Companion Task: earlier"),
+    thread("moved", "Codex Companion Task: filed by hand", "sec_mine"),
+    thread("personal", "Holiday plans")
+  ] }));
+  const env = { ...buildEnv(binDir), DUET_STATE_ROOT: makeTempDir() };
+  const task = (prompt) => {
+    const result = run("node", [SCRIPT, "task", prompt], { cwd: repo, env });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(fs.readFileSync(statePath, "utf8"));
+  };
+  const sectionOf = (state, id) => state.threads.find((item) => item.id === id).section ?? null;
+
+  let state = task("first");
+  assert.deepEqual(state.sections.map(({ name }) => name), ["Duet Workbench"]);
+  assert.equal(state.threads.filter(({ section }) => section === "sec_1").length, 2);
+  assert.equal(sectionOf(state, "old"), "sec_1");
+  assert.equal(sectionOf(state, "moved"), "sec_mine");
+  assert.equal(sectionOf(state, "personal"), null);
+
+  // Renamed by the person, and a chat taken out of it: both are respected.
+  state.sections[0].name = "Codex runs";
+  state.threads.find(({ id }) => id === "old").section = null;
+  fs.writeFileSync(statePath, JSON.stringify(state));
+  state = task("second");
+  assert.equal(state.sections.length, 1);
+  assert.equal(sectionOf(state, "old"), null);
+  assert.equal(state.threads.filter(({ section }) => section === "sec_1").length, 2);
+});
+
+test("task runs as before on a Codex without chat sections", () => {
+  const repo = makeTempDir();
+  const binDir = makeTempDir();
+  installFakeCodex(binDir, "no-sections");
+  initGitRepo(repo);
+  const result = run("node", [SCRIPT, "task", "do it"], { cwd: repo, env: { ...buildEnv(binDir), DUET_STATE_ROOT: makeTempDir() } });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Handled the requested task/);
+});

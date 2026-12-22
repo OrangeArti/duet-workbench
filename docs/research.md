@@ -17,6 +17,8 @@ Retired for ChatGPT sign-in: `gpt-5.4`, `gpt-5.4-mini` (2026-08-31), `gpt-5.3-co
 
 **Update 2026-12-22** (live `model/list` on CLI 0.169.0, Codex Models page, Codex release notes): `gpt-6.3-astra` (2026-12-11) is the new flagship and the list's default; `gpt-6.2-sol` is the everyday model; `gpt-6.2-astra`, `gpt-6.1-sol`, `gpt-6-astra`, `gpt-6-sol` are previous generations, still listed. The aliases `astra` and `sol` point to 6.3 and 6.2. Persistent mode has no field in `turn/start` or `thread/start` (app-server protocol, rust-v0.179.0). Codex 0.173.0 added `onFailure: "block"` for `PreToolUse` hooks. The table above and the notes below are the 2026-11-12 state.
 
+Chat sections (checked live on CLI 0.179.0, 2026-12-22): the app server has `threadSection/list|create|update|delete` and `thread/section/move`; a thread can be moved before its first turn. Threads we start through the app server are listed with `source: "vscode"`, not `appServer`. Source: https://learn.chatgpt.com/docs/app-server.md, "Organize threads into sections".
+
 Latest CLI seen on 2026-11-12: 0.167.1 (2026-11-11). 0.164.0 added prompt presets and inline `/model`; 0.162.0 added managed git worktrees.
 
 ## Prompting the GPT-6 family

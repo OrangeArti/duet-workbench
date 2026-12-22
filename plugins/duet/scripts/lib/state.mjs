@@ -29,6 +29,10 @@ function defaultState() {
   };
 }
 
+export function resolveStateRoot() {
+  return process.env[STATE_ROOT_ENV] || DEFAULT_STATE_ROOT_DIR;
+}
+
 export function resolveStateDir(cwd) {
   const workspaceRoot = resolveWorkspaceRoot(cwd);
   let canonicalWorkspaceRoot = workspaceRoot;
@@ -41,7 +45,7 @@ export function resolveStateDir(cwd) {
   const slugSource = path.basename(workspaceRoot) || "workspace";
   const slug = slugSource.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "workspace";
   const hash = createHash("sha256").update(canonicalWorkspaceRoot).digest("hex").slice(0, 16);
-  const stateRoot = path.join(process.env[STATE_ROOT_ENV] || DEFAULT_STATE_ROOT_DIR, "state");
+  const stateRoot = path.join(resolveStateRoot(), "state");
   return path.join(stateRoot, `${slug}-${hash}`);
 }
 
