@@ -1,6 +1,14 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
+## Unreleased
+
+- **Windows fixes.** The test suite now runs on Windows too, and showed that a project with Claude rules did not work there:
+  - every delegation stopped with "out of date", each sync added the guard hook once more, and `/duet:remove` left it behind. The next `/duet:sync` cleans this up; Codex then asks you to trust the hook again;
+  - some restrictions were lost: read-only paths (`Edit(…)`, `denyWrite`) when the project also had a read deny, and sandbox paths outside the project such as `~/.aws`. Run `/duet:sync` to get them;
+  - rules for a drive (`Read(//c/…)`) reach Codex as `C:/…`;
+  - the project's own guard hooks run in Git Bash, as in Claude Code. They failed before, which blocked Codex's commands.
+
 ## 1.3.0 — 2026-12-22
 
 - **Hints.** In the desktop app, rest the pointer on a button, a menu or the caption over the task field for half a second: a short note says what it does. Preview prompt says whether Shape prompt will rewrite your task, From Claude's prompt says how it works, and Model and Set up link to a page with more.

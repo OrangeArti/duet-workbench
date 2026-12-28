@@ -26,6 +26,7 @@ function snapshot(root, dir = "", out = {}) {
   return out;
 }
 
+const slashes = (file) => file.split(path.sep).join("/");
 const read = (root, rel) => fs.readFileSync(path.join(root, rel), "utf8");
 
 const GUARD_SCRIPT = `import fs from "node:fs";
@@ -178,7 +179,7 @@ test("restrictions are mirrored and every rule is enforced or explained", () => 
     assert.match(profile, /"\*\*\/\.env" = "deny"/);
     assert.match(profile, /"\*\*\/\.env\.\*" = "deny"/);
     assert.match(profile, /"~\/\.ssh\/\*\*" = "deny"/);
-    assert.match(profile, /"\/etc\/secret\.conf" = "deny"/);
+    assert.match(profile, /"(?:[A-Z]:)?\/etc\/secret\.conf" = "deny"/);
     assert.doesNotMatch(profile, /network/);
   }
   assert.match(readProfile, /extends = ":read-only"/);
@@ -354,11 +355,29 @@ test("the registered hook command is stable across syncs", () => {
   const root = richProject();
   applySync(root, { init: true });
   const command = buildPlan(root).hookCommand;
-  assert.equal(command, `node ${path.join(root, ".duet-workbench/hook-adapter.mjs")}`);
+  assert.equal(command, `node ${slashes(root)}/.duet-workbench/hook-adapter.mjs`);
   fs.appendFileSync(path.join(root, "CLAUDE.md"), "\nmore\n");
   write(root, ".claude/settings.json", JSON.stringify({ permissions: { ask: ["Bash(git push:*)", "Bash(terraform apply:*)"] } }));
   applySync(root);
   assert.equal(JSON.parse(read(root, ".codex/hooks.json")).hooks.PreToolUse.at(-1).hooks[0].command, command);
+});
+
+test("an adapter entry written with Windows separators is replaced, not doubled", () => {
+  const root = richProject();
+  applySync(root, { init: true });
+  const hooks = JSON.parse(read(root, ".codex/hooks.json"));
+  const old = { matcher: "*", hooks: [{ type: "command", command: 'node "C:\\\\Users\\\\me\\\\app\\\\.duet-workbench\\\\hook-adapter.mjs"' }] };
+  write(root, ".codex/hooks.json", JSON.stringify({ hooks: { PreToolUse: [old, ...hooks.hooks.PreToolUse, old] } }));
+  applySync(root, { overwriteEdited: true });
+  assert.deepEqual(JSON.parse(read(root, ".codex/hooks.json")), hooks);
+  assert.equal(checkSync(root).state, "in-sync");
+});
+
+test("a Claude rule for a Windows drive reaches Codex with that drive", { skip: process.platform !== "win32" }, () => {
+  const root = makeTempDir();
+  write(root, ".claude/settings.json", JSON.stringify({ permissions: { deny: ["Read(//d/keys/**)"] } }));
+  applySync(root, { init: true });
+  assert.match(read(root, ".codex/config.toml"), /^"D:\/keys\/\*\*" = "deny"$/m);
 });
 
 // ---------- hook adapter, run the way Codex runs it ----------
@@ -510,13 +529,13 @@ test("the Claude sandbox's filesystem lists reach the Codex profiles", () => {
   );
   for (const profile of [plain.readOnly, plain.writable]) {
     // One path under the root, not `**/private`; `/etc` is absolute, unlike in a permission rule.
-    for (const key of ["~/.aws", "/etc/secret", "private", "~/Notes", "~/.pgpass"]) {
+    for (const key of ["~/.aws", slashes(path.resolve(root, "/etc/secret")), "private", "~/Notes", "~/.pgpass"]) {
       assert.ok(profile.includes(`\n"${key}" = "deny"`), key);
     }
   }
   assert.match(plain.writable, /^"infra" = "read"$/m);
   assert.match(plain.writable, /^"reports" = "read"$/m);
-  assert.match(plain.writable, /^"\/opt" = "read"$/m);
+  assert.match(plain.writable, /^"(?:[A-Z]:)?\/opt" = "read"$/m);
   // A narrower read entry would open the denied folder again in Codex.
   assert.doesNotMatch(plain.writable, /private\/sub/);
   assert.doesNotMatch(plain.writable, /\/tmp\/build/);

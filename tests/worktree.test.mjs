@@ -51,7 +51,7 @@ test("write runs each work in their own worktree and never touch the main checko
   assert.equal(fakeState().lastThreadParams.cwd, second.worktree.path);
   assert.equal(fakeState().lastThreadParams.config.default_permissions, "duet");
   const toml = fs.readFileSync(path.join(second.worktree.path, ".codex", "config.toml"), "utf8");
-  assert.ok(toml.includes(`"${path.join(fs.realpathSync(repo), "**/.env")}" = "deny"`), "main checkout's secrets denied by absolute path");
+  assert.ok(toml.includes(`"${fs.realpathSync(repo).split(path.sep).join("/")}/**/.env" = "deny"`), "main checkout's secrets denied by absolute path");
 
   const shown = duet("task", "--write", "FAKE_WRITE:three.txt");
   assert.match(shown.stdout, /\[duet\] Codex's changes are on branch duet\/task-[^ ]+, not yet in your files \(1 file\):\n  three\.txt\nApply or discard them: \/duet:result task-/);

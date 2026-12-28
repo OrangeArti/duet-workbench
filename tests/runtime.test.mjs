@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildEnv, installFakeCodex } from "./fake-codex-fixture.mjs";
 import { initGitRepo, makeTempDir, run } from "./helpers.mjs";
+import { createBrokerEndpoint, parseBrokerEndpoint } from "../plugins/duet/scripts/lib/broker-endpoint.mjs";
 import { loadBrokerSession, saveBrokerSession } from "../plugins/duet/scripts/lib/broker-lifecycle.mjs";
 import { resolveStateDir } from "../plugins/duet/scripts/lib/state.mjs";
 
@@ -55,7 +56,7 @@ test("setup reports ready when fake codex is installed and authenticated", () =>
 test("setup stays signed in when the shared broker is busy", async () => {
   const binDir = makeTempDir();
   installFakeCodex(binDir);
-  const socketPath = path.join(makeTempDir(), "busy.sock");
+  const endpoint = createBrokerEndpoint(makeTempDir());
   // A broker that is serving someone else: it answers initialize, then "busy" to every request.
   const server = net.createServer((socket) => {
     let buffer = "";
@@ -73,11 +74,11 @@ test("setup stays signed in when the shared broker is busy", async () => {
       }
     });
   });
-  await new Promise((resolve) => server.listen(socketPath, resolve));
+  await new Promise((resolve) => server.listen(parseBrokerEndpoint(endpoint).path, resolve));
   try {
     const child = spawn("node", [SCRIPT, "setup", "--json"], {
       cwd: ROOT,
-      env: { ...buildEnv(binDir), DUET_APP_SERVER_ENDPOINT: `unix:${socketPath}` }
+      env: { ...buildEnv(binDir), DUET_APP_SERVER_ENDPOINT: endpoint }
     });
     let stdout = "";
     child.stdout.on("data", (chunk) => { stdout += chunk; });
@@ -93,9 +94,9 @@ test("setup stays signed in when the shared broker is busy", async () => {
 test("setup is ready without npm when Codex is already installed and authenticated", () => {
   const binDir = makeTempDir();
   installFakeCodex(binDir);
-  fs.symlinkSync(process.execPath, path.join(binDir, "node"));
+  fs.symlinkSync(process.execPath, path.join(binDir, path.basename(process.execPath)));
 
-  const result = run("node", [SCRIPT, "setup", "--json"], {
+  const result = run(process.execPath, [SCRIPT, "setup", "--json"], {
     cwd: ROOT,
     env: {
       ...process.env,
@@ -266,6 +267,7 @@ test("transfer delegates the current Claude session directly to native import", 
     env: {
       ...buildEnv(binDir),
       HOME: home,
+      USERPROFILE: home,
       CODEX_HOME: path.join(home, ".codex"),
       DUET_TRANSCRIPT_PATH: sourcePath
     }
@@ -311,6 +313,7 @@ test("transfer reports an actionable upgrade error when native import is unsuppo
     env: {
       ...buildEnv(binDir),
       HOME: home,
+      USERPROFILE: home,
       CODEX_HOME: path.join(home, ".codex")
     }
   });
@@ -341,6 +344,7 @@ test("transfer fails visibly when native import completes without a ledger recor
     env: {
       ...buildEnv(binDir),
       HOME: home,
+      USERPROFILE: home,
       CODEX_HOME: path.join(home, ".codex")
     }
   });
@@ -366,7 +370,7 @@ test("transfer rejects sources outside the Claude projects directory", () => {
 
   const result = run("node", [SCRIPT, "transfer", "--source", sourcePath], {
     cwd: repo,
-    env: { ...buildEnv(binDir), HOME: home }
+    env: { ...buildEnv(binDir), HOME: home, USERPROFILE: home }
   });
 
   assert.notEqual(result.status, 0);

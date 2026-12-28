@@ -29,6 +29,9 @@ export const DEFAULT_PROJECT_CONFIG = {
   mirrorExternalHooks: []
 };
 
+// Names relative to the project and Codex profile keys use "/" on every system; Windows paths come with "\".
+const slashes = (file) => file.split(path.sep).join("/");
+
 const sha = (text) => crypto.createHash("sha256").update(text).digest("hex");
 
 function read(file) {
@@ -56,7 +59,13 @@ export function isInitialised(root) {
 
 function readLedger(root) {
   const text = read(path.join(root, LEDGER_REL));
-  return text ? JSON.parse(text) : null;
+  if (!text) {
+    return null;
+  }
+  const ledger = JSON.parse(text);
+  // Up to 1.3.0 nested targets were recorded with "\" on Windows.
+  ledger.targets = Object.fromEntries(Object.entries(ledger.targets).map(([rel, entry]) => [slashes(rel), entry]));
+  return ledger;
 }
 
 export function readProjectConfig(root) {
@@ -71,7 +80,7 @@ function findClaudeDirs(root, dir = "", found = []) {
     if (entry.isFile() && entry.name === "CLAUDE.md") {
       found.push(dir);
     } else if (entry.isDirectory() && !entry.name.startsWith(".") && entry.name !== "node_modules") {
-      findClaudeDirs(root, path.join(dir, entry.name), found);
+      findClaudeDirs(root, path.posix.join(dir, entry.name), found);
     }
   }
   return found;
@@ -82,11 +91,18 @@ function parseRule(rule) {
   return match ? { tool: match[1], arg: match[2] ?? null } : { tool: String(rule), arg: null };
 }
 
+// Claude writes C:\Users as /c/Users; Codex wants a drive.
+// shortcut: a rule without a drive (`//**/.env`, every drive in Claude) covers the project's drive only; list the drives if someone needs more.
+function windowsKey(key, root) {
+  const drive = /^\/([a-z])(?:\/|$)/i.exec(key);
+  return drive ? `${drive[1].toUpperCase()}:/${key.slice(3)}` : `${slashes(path.parse(path.resolve(root)).root)}${key.slice(1)}`;
+}
+
 // Claude path rule → Codex filesystem key. Patterns without a slash match at any depth in Claude,
 // so they become `**/name` (never narrower than the source rule).
-function normalisePath(arg) {
+function normalisePath(arg, root) {
   if (arg.startsWith("//")) {
-    return { scope: "outside", key: arg.slice(1) };
+    return { scope: "outside", key: process.platform === "win32" ? windowsKey(arg.slice(1), root) : arg.slice(1) };
   }
   if (arg === "~" || arg.startsWith("~/")) {
     return { scope: "outside", key: arg };
@@ -97,17 +113,21 @@ function normalisePath(arg) {
 
 // Claude sandbox path → Codex filesystem key. Not the permission-rule syntax: here `/x` is absolute
 // and a bare name is one path under the project root. `coversProject`: the project is it or lies inside it.
-const isInside = (from, to) => !/^\.\.(?:\/|$)/.test(path.relative(from, to));
+const isInside = (from, to) => {
+  const rel = path.relative(from, to);
+  // Absolute: another drive on Windows.
+  return rel !== ".." && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
+};
 const expandHome = (text) => (text === "~" || text.startsWith("~/") ? path.join(os.homedir(), text.slice(1)) : text);
 
 function sandboxPath(entry, root) {
   const text = entry.replace(/^\/\//, "/").replace(/(?<=[^/])\/(?:\*\*)?$/, "");
   const full = path.resolve(root, expandHome(text));
   if (isInside(root, full)) {
-    const key = path.relative(root, full) || ".";
+    const key = slashes(path.relative(root, full)) || ".";
     return { scope: "workspace", key, full, coversProject: key === "." };
   }
-  return { scope: "outside", key: text.startsWith("~") ? text : full, full, coversProject: isInside(full, root) };
+  return { scope: "outside", key: text.startsWith("~") ? text : slashes(full), full, coversProject: isInside(full, root) };
 }
 
 function matchedTools(matcher) {
@@ -134,7 +154,7 @@ function projectScripts(command, root) {
     const full = path.resolve(root, token);
     const rel = path.relative(root, full);
     if (rel && !rel.startsWith("..") && !path.isAbsolute(rel) && fs.existsSync(full) && fs.statSync(full).isFile()) {
-      scripts.push(rel);
+      scripts.push(slashes(rel));
     }
   }
   return scripts;
@@ -170,10 +190,10 @@ function buildRestrictions(settings, config, root) {
         needsHuman.push(`\`${rule}\` — Claude Code asks a human before doing this`);
       }
       if (tool === "Read" && arg) {
-        setPath(normalisePath(arg), "deny");
+        setPath(normalisePath(arg, root), "deny");
         rules.push({ rule: label, outcome: "enforced", how: "filesystem deny in the Codex permission profile" });
       } else if (FILE_TOOLS.has(tool) && arg) {
-        setPath(normalisePath(arg), "read");
+        setPath(normalisePath(arg, root), "read");
         rules.push({ rule: label, outcome: "enforced", how: "path is read-only in the Codex permission profile" });
       } else if (tool === "Bash") {
         deny.push({ pattern: arg ?? "*", rule, kind });
@@ -298,7 +318,7 @@ function renderProfile(id, base, description, restrictions, write, protectedPath
   const inside = [...restrictions.workspace].filter(([, level]) => write || level === "deny");
   if (checkoutRoot) {
     // F9: a run in a worktree must not read the main checkout's secrets by absolute path.
-    outside.push(...inside.filter(([, level]) => level === "deny").map(([key]) => [path.join(checkoutRoot, key), "deny"]));
+    outside.push(...inside.filter(([, level]) => level === "deny").map(([key]) => [slashes(path.join(checkoutRoot, key)), "deny"]));
   }
   const isProjectDenied = restrictions.workspace.get(".") === "deny";
   if (!write && restrictions.reopenProject && !isProjectDenied) {
@@ -395,11 +415,12 @@ function nestedBlock(body, pointer) {
 }
 
 function hookCommand(root) {
-  const adapter = path.join(root, ADAPTER_REL);
+  const adapter = slashes(path.join(root, ADAPTER_REL));
   return `node ${/^[\w@%+=:,./-]+$/.test(adapter) ? adapter : JSON.stringify(adapter)}`;
 }
 
-const isAdapterEntry = (entry) => (entry?.hooks ?? []).some((hook) => String(hook?.command ?? "").includes(ADAPTER_REL));
+// Up to 1.3.0 the command had "\" on Windows: recognise those entries too, so a sync replaces them.
+const isAdapterEntry = (entry) => (entry?.hooks ?? []).some((hook) => String(hook?.command ?? "").replace(/\\+/g, "/").includes(ADAPTER_REL));
 
 function hooksTarget(root, registered) {
   const entry = registered ? { matcher: "*", hooks: [{ type: "command", command: hookCommand(root) }] } : null;
@@ -500,8 +521,8 @@ export function buildPlan(root, { checkoutRoot = null } = {}) {
     dirs.unshift("");
   }
   const files = dirs.map((dir) => {
-    const rel = path.join(dir, "AGENTS.md");
-    const sourceRel = path.join(dir, "CLAUDE.md");
+    const rel = path.posix.join(dir, "AGENTS.md");
+    const sourceRel = path.posix.join(dir, "CLAUDE.md");
     const sourceText = read(path.join(root, sourceRel));
     if (sourceText != null) {
       sources[sourceRel] = sha(sourceText);

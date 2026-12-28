@@ -13,14 +13,17 @@ process.env.DUET_STATE_ROOT = path.join(os.tmpdir(), "duet-workbench");
 
 // Brokers are detached and outlive the test; stop the ones serving this file's temp dirs
 // (basename: a write run's broker serves a worktree under state/<basename>-<hash>/).
-// shortcut: pkill is POSIX only, on Windows the brokers still leak; use taskkill if tests run there.
+// shortcut: pkill is POSIX only, on Windows the brokers leak (harmless on a CI runner); use taskkill if tests run on someone's machine.
 const tempDirs = [];
 process.on("exit", () => {
   for (const dir of tempDirs) spawnSync("pkill", ["-f", `app-server-broker.mjs serve .*${path.basename(dir)}`]);
 });
 
+// Windows may give the temp folder as a short 8.3 name (RUNNER~1), which git spells out in full.
+const TMP = process.platform === "win32" ? fs.realpathSync.native(os.tmpdir()) : os.tmpdir();
+
 export function makeTempDir(prefix = "codex-plugin-test-") {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  const dir = fs.mkdtempSync(path.join(TMP, prefix));
   tempDirs.push(dir);
   return dir;
 }
@@ -35,7 +38,7 @@ export function run(command, args, options = {}) {
     env: options.env,
     encoding: "utf8",
     input: options.input,
-    shell: options.shell ?? (process.platform === "win32" && !path.isAbsolute(command)),
+    shell: options.shell ?? false,
     windowsHide: true
   });
 }

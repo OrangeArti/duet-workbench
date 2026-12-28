@@ -83,7 +83,7 @@ function toolInput(tool, file) {
 // paths are in the worktree. The guards see the same paths inside this project, so they decide
 // exactly as they would here. Returns a mapper, or null when cwd is not a worktree of this repo.
 function worktreeMapper(cwd) {
-  const real = cwd && fs.existsSync(cwd) ? fs.realpathSync(cwd) : null;
+  const real = cwd && fs.existsSync(cwd) ? fs.realpathSync.native(cwd) : null;
   if (!real || real === ROOT || real.startsWith(`${ROOT}${path.sep}`)) {
     return null;
   }
@@ -93,10 +93,11 @@ function worktreeMapper(cwd) {
   if (theirs.status !== 0 || ours.status !== 0) {
     return null;
   }
-  const [top, common] = theirs.stdout.trim().split("\n");
-  if (fs.realpathSync(path.resolve(cwd, common)) !== fs.realpathSync(path.resolve(ROOT, ours.stdout.trim()))) {
+  const [shownTop, common] = theirs.stdout.trim().split("\n");
+  if (fs.realpathSync.native(path.resolve(cwd, common)) !== fs.realpathSync.native(path.resolve(ROOT, ours.stdout.trim()))) {
     return null;
   }
+  const top = path.resolve(shownTop); // git prints C:/… on Windows
   // Codex may spell the worktree path without resolving symlinks (/var vs /private/var on macOS).
   const suffix = path.relative(top, real);
   const prefixes = [top, suffix ? cwd.slice(0, cwd.length - suffix.length - 1) : cwd];
@@ -104,6 +105,16 @@ function worktreeMapper(cwd) {
     const prefix = prefixes.find((item) => file === item || file.startsWith(`${item}${path.sep}`));
     return prefix ? path.join(ROOT, path.relative(prefix, file)) : file;
   };
+}
+
+// Claude Code runs hooks in Git Bash on Windows (PowerShell without it), so "$CLAUDE_PROJECT_DIR" works there; cmd.exe would not expand it.
+function hookShell() {
+  if (process.platform !== "win32") {
+    return true;
+  }
+  const execPath = spawnSync("git", ["--exec-path"], { encoding: "utf8" }).stdout?.trim(); // <Git>/mingw64/libexec/git-core
+  const candidates = [process.env.CLAUDE_CODE_GIT_BASH_PATH, execPath && path.resolve(execPath, "../../../bin/bash.exe")];
+  return candidates.find((file) => file && fs.existsSync(file)) ?? "powershell.exe";
 }
 
 function runHook(hook, input, toolName, toolInputValue, toProject = (file) => file) {
@@ -118,7 +129,7 @@ function runHook(hook, input, toolName, toolInputValue, toProject = (file) => fi
   };
   // The command comes from the project's own .claude/settings.json and is run the way Claude Code runs it.
   const result = spawnSync(hook.command, {
-    shell: true,
+    shell: hookShell(),
     cwd: ROOT,
     input: JSON.stringify(event),
     encoding: "utf8",
