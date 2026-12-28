@@ -10,11 +10,13 @@ permissions:
 
 jobs:
   test:
-    name: Tests (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    name: Tests (${{ matrix.os }}, Node ${{ matrix.node }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest]
         node: [18, 22]
 
     steps:
@@ -27,7 +29,9 @@ jobs:
           node-version: ${{ matrix.node }}
 
       # No install step: the tests use the standard library and a fake Codex fixture.
+      # bash on Windows too: PowerShell does not expand the glob.
       - name: Run test suite
+        shell: bash
         run: node --test tests/*.test.mjs
 
       - name: Check versions agree
