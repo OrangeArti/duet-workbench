@@ -53,6 +53,7 @@ Duet Workbench started from [openai/codex-plugin-cc](https://github.com/openai/c
 
 - Claude Code 2.1.323 or newer, Node 18.18 or newer.
 - The Codex CLI, 0.159.0 or newer, signed in: `codex login`.
+- macOS or Linux. On Windows the test suite passes, but nobody has reported a real run there yet; you need [Git for Windows](https://git-scm.com/downloads/win). [Tell us how it goes](https://github.com/OrangeArti/duet-workbench/issues/3).
 
 ## Install
 
