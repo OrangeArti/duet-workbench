@@ -1,7 +1,7 @@
 <!-- Modified from openai/codex-plugin-cc@db52e28 (Apache-2.0) by Duet Workbench; see NOTICE. -->
 # Changelog
 
-## Unreleased
+## 1.3.1 — 2026-12-29
 
 - **Windows fixes.** The test suite now runs on Windows too, and showed that a project with Claude rules did not work there:
   - every delegation stopped with "out of date", each sync added the guard hook once more, and `/duet:remove` left it behind. The next `/duet:sync` cleans this up; Codex then asks you to trust the hook again;
